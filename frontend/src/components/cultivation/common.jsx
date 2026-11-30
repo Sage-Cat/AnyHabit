@@ -68,7 +68,7 @@ export function DayStatusPill({ day }) {
       {day.status_label || DAY_STATUS_LABELS[day.status] || day.status}
       {day.warning && (
         <span className="inline-flex items-center gap-0.5 text-amber-700">
-          <TriangleAlert size={12} aria-hidden="true" /> попередження
+          <TriangleAlert size={12} aria-hidden="true" /> допуск
         </span>
       )}
     </span>

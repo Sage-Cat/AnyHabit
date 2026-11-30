@@ -13,7 +13,7 @@ function TrackerHabitCard({ habit, trackerDescription = '' }) {
   const { requirement, tolerance, minimum } = habit.today || {};
   const rules = [
     ['Ціль', requirement && requirement !== 'виконати' ? requirement : null],
-    ['Допуск з попередженням', tolerance],
+    ['Допуск', tolerance],
     ['Мінімум', minimum]
   ].filter(([, value]) => value);
 

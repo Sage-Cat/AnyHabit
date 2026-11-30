@@ -347,23 +347,23 @@ def level_text(kind: str, level: dict | None, unit: str = "") -> str:
             return "не задано"
         parts = []
         if level.get("bed_by") is not None:
-            parts.append(f"заснути до {level['bed_by']}")
+            parts.append(f"відбій ≤ {level['bed_by']}")
         if level.get("wake_by") is not None:
-            parts.append(f"підйом до {level['wake_by']}")
+            parts.append(f"підйом ≤ {level['wake_by']}")
         lo, hi = level.get("min_sleep_h"), level.get("max_sleep_h")
         if lo is not None and hi is not None:
-            parts.append(f"сон {lo:g}–{hi:g} год")
+            parts.append(f"{lo:g}–{hi:g} год")
         elif lo is not None:
-            parts.append(f"сон ≥ {lo:g} год")
+            parts.append(f"≥ {lo:g} год")
         elif hi is not None:
-            parts.append(f"сон ≤ {hi:g} год")
+            parts.append(f"≤ {hi:g} год")
         return ", ".join(parts)
     if kind == "build" and level.get("min_amount") is not None:
         return f"≥ {float(level['min_amount']):g} {unit}".strip()
     if kind == "quit":
         return "без зриву"
     if kind == "boolean" and level.get("done_by") is not None:
-        return f"виконати до {level['done_by']}"
+        return f"≤ {level['done_by']}"
     return "виконати"
 
 
@@ -716,9 +716,9 @@ def _meets(kind: str, obs: Observation, level: dict | None, night: Night | None)
 
 def _actual_text(kind: str, obs: Observation, night: Night | None, unit: str = "") -> str:
     if kind == "sleep" and night is not None:
-        return f"підйом {night.wake:%H:%M}, сон {_hours_text(night.hours)} год"
+        return f"підйом {night.wake:%H:%M}, {_hours_text(night.hours)} год"
     if kind == "boolean" and obs.first_at is not None:
-        return f"виконано о {obs.first_at:%H:%M}" + (" після півночі" if obs.first_late else "")
+        return f"{obs.first_at:%H:%M}" + (" (+1 дн.)" if obs.first_late else "")
     if kind == "build":
         return f"{obs.amount:g} {unit}".strip()
     return ""
@@ -727,11 +727,11 @@ def _actual_text(kind: str, obs: Observation, night: Night | None, unit: str = "
 def tolerance_warning(kind: str, obs: Observation, night: Night | None, spec: dict) -> str:
     actual = _actual_text(kind, obs, night)
     if kind == "sleep" and night is not None and any((spec.get(k) or {}).get("bed_by") for k in ("level", "tolerance")):
-        actual = f"заснув {night.bedtime:%H:%M}, {actual}"
+        actual = f"відбій {night.bedtime:%H:%M}, {actual}"
     target = level_text(kind, spec.get("level"))
     allowed = level_text(kind, spec.get("tolerance"))
-    head = f"{actual} — " if actual else ""
-    return f"{head}поза ціллю ({target}), у межах допуску ({allowed})"
+    head = f"{actual} · " if actual else ""
+    return f"{head}ціль {target} · допуск {allowed}"
 
 
 def classify(

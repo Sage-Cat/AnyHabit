@@ -91,12 +91,7 @@ function OverallStats({ summary }) {
           hint={`найдовше: ${summary.best_clean_streak}`}
           testId="stats-streak"
         />
-        <Tile
-          label="Попередження"
-          value={month.warnings}
-          hint="днів у межах допуску за 30 днів"
-          testId="stats-warnings"
-        />
+        <Tile label="У допуску" value={month.warnings} hint="днів за 30 днів" testId="stats-warnings" />
       </div>
 
       {total > 0 && (
@@ -220,7 +215,7 @@ function HabitsHeatmap({ stats }) {
     const parts = [`успіх ${day.counts.success} з ${day.judged}`];
     if (day.counts.minimum) parts.push(`мінімум ${day.counts.minimum}`);
     if (failed) parts.push(`порушень ${day.counts.fail}`);
-    if (day.warnings) parts.push(`з попередженням ${day.warnings}`);
+    if (day.warnings) parts.push(`у допуску ${day.warnings}`);
     return {
       style: { backgroundColor: shade.colour, boxShadow: failed ? FAIL_RING : undefined },
       title: `${head}: ${parts.join(', ')}`,

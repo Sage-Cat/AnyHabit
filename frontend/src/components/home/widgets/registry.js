@@ -23,7 +23,7 @@ export const WIDGET_DEFINITIONS = {
   cultivationStats: {
     label: 'Загальна статистика',
     icon: Gauge,
-    description: 'Усі звички разом: сьогодні, 7 і 30 днів, дні без порушень, попередження.',
+    description: 'Усі звички разом: сьогодні, 7 і 30 днів, дні без порушень, допуск.',
     defaultSize: { w: 8, h: 7, minW: 4, minH: 5 },
     defaultConfig: {}
   },

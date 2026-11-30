@@ -177,7 +177,7 @@ function Rates({ rates }) {
             <p className="text-xs text-gray-500">
               З урахуванням мінімуму: {formatPercent(rate?.acceptable_rate)}
               {rate && ` · спостережень: ${rate.observed_days}`}
-              {rate?.warnings > 0 && ` · з попередженням: ${rate.warnings}`}
+              {rate?.warnings > 0 && ` · у допуску: ${rate.warnings}`}
             </p>
           </div>
         );
@@ -258,7 +258,7 @@ function Passport({ habit }) {
     ['Етап', habit.stage_label],
     ['Вимога', habit.today?.requirement],
     ['Мінімум', habit.today?.minimum || (spec.minimum ? null : '—')],
-    ['Допуск (з попередженням)', habit.today?.tolerance || '—'],
+    ['Допуск', habit.today?.tolerance || '—'],
     ['Одиниця', habit.kind === 'build' ? unit || '—' : null],
     ['Пріоритет', spec.priority != null ? String(spec.priority) : null],
     ['Опис', spec.description || null]
@@ -347,7 +347,7 @@ function LevelsBlock({ habit, onChanged }) {
                 )}
               </p>
               <p className="text-stone-800">Вимога: {rung.requirement || '—'}</p>
-              {rung.tolerance && <p className="text-xs text-amber-700">Допуск з попередженням: {rung.tolerance}</p>}
+              {rung.tolerance && <p className="text-xs text-amber-700">Допуск: {rung.tolerance}</p>}
               {rung.minimum && <p className="text-xs text-gray-500">Мінімум: {rung.minimum}</p>}
             </li>
           ))}
@@ -666,7 +666,7 @@ function EditPassport({ habit, onSaved }) {
           {hasLevels && rungs.length === 0 && (
             <div>
               <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Допуск: поза ціллю, але зараховується з попередженням (порожньо — без допуску)
+                Допуск: поза ціллю, але зараховується (порожньо — немає)
               </p>
               <LevelFields kind={habit.kind} prefix="Допуск: " value={tolerance} onChange={setTolerance} />
             </div>
@@ -1080,9 +1080,7 @@ function HabitDetailPage() {
               Ціль: <span className="font-semibold text-stone-900">{habit.today?.requirement || '—'}</span>
             </p>
             {habit.today?.minimum && <p className="text-xs text-gray-500">Мінімум: {habit.today.minimum}</p>}
-            {habit.today?.tolerance && (
-              <p className="text-xs text-amber-700">Допуск з попередженням: {habit.today.tolerance}</p>
-            )}
+            {habit.today?.tolerance && <p className="text-xs text-amber-700">Допуск: {habit.today.tolerance}</p>}
             {habit.today?.day?.warning && (
               <p className="mt-1 text-xs text-amber-700" data-testid="today-warning">
                 {habit.today.day.warning}

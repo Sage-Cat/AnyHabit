@@ -184,7 +184,7 @@ function NewHabitModal({ isOpen, onClose, onCreated }) {
                 checked={form.withTolerance}
                 onChange={(event) => setForm((c) => ({ ...c, withTolerance: event.target.checked }))}
               />
-              Додати допуск (поза ціллю, але зараховується з попередженням)
+              Додати допуск (поза ціллю, але зараховується)
             </label>
             {form.withTolerance && (
               <LevelFields

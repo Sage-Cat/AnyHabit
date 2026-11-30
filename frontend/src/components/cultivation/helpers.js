@@ -43,7 +43,7 @@ export const DAY_STATUS_LABELS = {
 
 // A success inside the tolerance band counts, but is shown apart from a clean one.
 export const WARNING_STYLE = 'bg-amber-400';
-export const WARNING_LABEL = 'Успіх з попередженням';
+export const WARNING_LABEL = 'У допуску';
 
 // The same colours as fills, for charts that cannot take a class.
 export const DAY_STATUS_FILLS = {
