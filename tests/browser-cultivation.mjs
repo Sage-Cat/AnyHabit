@@ -463,7 +463,7 @@ try {
   );
   check(
     'passport shows the tolerance',
-    (await page.locator('[data-testid="passport-view"]').innerText()).includes('виконати до 19:00')
+    (await page.locator('[data-testid="passport-view"]').innerText()).includes('≤ 19:00')
   );
   check(
     'the habit page says what the habit is about',
@@ -551,7 +551,7 @@ try {
   const habitCardText = await habitCard.innerText();
   check(
     "a habit's tracker page shows its goal and tolerance",
-    ['виконати до 18:00', 'виконати до 19:00'].every((text) => habitCardText.includes(text)),
+    ['≤ 18:00', '≤ 19:00'].every((text) => habitCardText.includes(text)),
     habitCardText
   );
   check(
@@ -621,7 +621,7 @@ try {
   );
   check(
     'the tracker heatmap legend names the day states',
-    ['Успіх', 'Порушення', 'Успіх з попередженням'].every((label) => chartsText.includes(label))
+    ['Успіх', 'Порушення', 'У допуску'].every((label) => chartsText.includes(label))
   );
 
   const laterTrackerId = await page.evaluate(async () => {

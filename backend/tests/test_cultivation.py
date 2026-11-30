@@ -71,7 +71,7 @@ def main() -> int:
     check("upper sleep bound respected", statuses == ["success", "success", "fail"], str(statuses))
     check(
         "level text",
-        cv.level_text("sleep", bounded["level"]) == "підйом до 08:00, сон 7–9 год",
+        cv.level_text("sleep", bounded["level"]) == "підйом ≤ 08:00, 7–9 год",
         cv.level_text("sleep", bounded["level"]),
     )
     try:
@@ -1200,7 +1200,7 @@ def main() -> int:
         (short.status, short.met, bool(short.warning)) == ("success", True, True),
         f"{short.status} {short.warning!r}",
     )
-    check("warning names what happened", "сон 7 год" in short.warning and "допуску" in short.warning, short.warning)
+    check("warning names what happened", short.warning.startswith("підйом 08:00, 7 год · ціль") and "· допуск " in short.warning, short.warning)
     check(
         "warning travels with the day",
         short.as_dict()["warning"] == short.warning and short.as_dict()["status"] == "success",
@@ -1226,7 +1226,7 @@ def main() -> int:
         "tolerance": {"done_by": "19:00"},
     }
     cv.validate_spec("boolean", work)
-    check("boolean deadline text", cv.level_text("boolean", work["level"]) == "виконати до 18:00")
+    check("boolean deadline text", cv.level_text("boolean", work["level"]) == "≤ 18:00")
     check("tolerance defined only with a deadline", not cv.tolerance_defined("boolean", {}))
 
     def done_at(clock: str) -> cv.Day:
@@ -1245,7 +1245,7 @@ def main() -> int:
         == [("success", False), ("success", False), ("success", True), ("success", True), ("fail", False)],
         str([(c, r.status, r.warning) for c, r in results.items()]),
     )
-    check("boolean warning names the time", "виконано о 18:30" in results["18:30"].warning, results["18:30"].warning)
+    check("boolean warning names the time", results["18:30"].warning == "18:30 · ціль ≤ 18:00 · допуск ≤ 19:00", results["18:30"].warning)
     check(
         "a boolean day gives the time it was done",
         results["18:00:40"].as_dict()["first_at"] == "18:00",
@@ -1356,7 +1356,7 @@ def main() -> int:
     check(
         "level text puts the bedtime first",
         cv.level_text("sleep", {"bed_by": "00:00", "wake_by": "10:15", "min_sleep_h": 7, "max_sleep_h": 10})
-        == "заснути до 00:00, підйом до 10:15, сон 7–10 год",
+        == "відбій ≤ 00:00, підйом ≤ 10:15, 7–10 год",
         cv.level_text("sleep", {"bed_by": "00:00", "wake_by": "10:15", "min_sleep_h": 7, "max_sleep_h": 10}),
     )
     soft = {**SPEC, "level": {"bed_by": "23:30"}, "tolerance": {"bed_by": "00:30"}, "minimum": {}}
@@ -1368,7 +1368,7 @@ def main() -> int:
     )[0][-1]
     check(
         "bedtime inside the tolerance is a success whose warning says when sleep began",
-        soft_day == "success" and soft_full.warning.startswith("заснув 00:10, підйом 08:00"),
+        soft_day == "success" and soft_full.warning.startswith("відбій 00:10, підйом 08:00"),
         soft_full.warning,
     )
 
@@ -1383,9 +1383,9 @@ def main() -> int:
                     "number": 1,
                     "name": None,
                     "streak_days": None,
-                    "requirement": "підйом до 08:00, сон ≥ 7 год",
+                    "requirement": "підйом ≤ 08:00, ≥ 7 год",
                     "tolerance": None,
-                    "minimum": "підйом до 09:00, сон ≥ 5.5 год",
+                    "minimum": "підйом ≤ 09:00, ≥ 5.5 год",
                     "current": True,
                 }
             ],
@@ -2124,8 +2124,8 @@ def main() -> int:
         detail = client.get(f"/cultivation/habits/{work_id}").json()
         check(
             "today shows the deadline and the tolerance",
-            detail["today"]["requirement"] == "виконати до 18:00"
-            and detail["today"]["tolerance"] == "виконати до 19:00",
+            detail["today"]["requirement"] == "≤ 18:00"
+            and detail["today"]["tolerance"] == "≤ 19:00",
             str(detail["today"])[:300],
         )
         # A record awaited: active, expected that day, nothing recorded; an evening habit waits until 06:00.
@@ -2363,7 +2363,7 @@ def main() -> int:
             "ladder output of a fresh habit",
             first["ladder"]["current"] == 1
             and first["ladder"]["count"] == 2
-            and first["ladder"]["levels"][0]["requirement"] == "заснути до 23:30, підйом до 08:00, сон ≥ 7 год"
+            and first["ladder"]["levels"][0]["requirement"] == "відбій ≤ 23:30, підйом ≤ 08:00, ≥ 7 год"
             and first["ladder"]["levels"][1]["name"] == "Firm"
             and first["ladder"]["upgrade_blocker"] == "Формування провалено — потрібне рішення"  # 50 days in formation
             and not first["ladder"]["can_upgrade"]
