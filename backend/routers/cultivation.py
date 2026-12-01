@@ -137,6 +137,16 @@ def _today(user: models.User) -> date:
     return utcnow().astimezone(resolve_timezone(user.timezone)).date()
 
 
+def _stop_timer(db: Session, user: models.User, habit: models.CultivatedHabit) -> None:
+    """A habit that is paused or archived stops its timer: the run so far is written, nothing after it."""
+    from .timers import close_run  # the timers build on this module
+
+    try:
+        close_run(db, user, habit, utcnow(), force=True)
+    except HTTPException:
+        pass  # not a timed habit
+
+
 def _settle_timers(db: Session, user: models.User) -> None:
     """Write the runs of timers that reached their goal while nobody looked, before reading the days."""
     from .timers import settle_timers  # the timers build on this module
@@ -1119,6 +1129,8 @@ def sync_habit_pause(db: Session, habit: models.CultivatedHabit, paused: bool, a
     raw = cv.latest_spec(_versions(db, habit)) or {}
     if user is None or not raw or bool(raw.get(cv.PAUSED)) == paused:
         return False
+    if paused:
+        _stop_timer(db, user, habit)
     spec, _stage = _current_spec(db, user, habit, None)
     # Not a hand-made move: a resume after a whole paused day begins a new attempt by itself.
     spec[cv.STAGE_SET] = False
@@ -1396,6 +1408,8 @@ def archive_habit(
 ):
     _require_write(request)
     habit = _get_habit(db, current_user, habit_id)
+    if habit.archived_at is None:
+        _stop_timer(db, current_user, habit)
     habit.archived_at = habit.archived_at or utcnow()
     db.commit()
     return {"id": habit.id, "archived": True}

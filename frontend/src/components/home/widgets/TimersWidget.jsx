@@ -16,14 +16,22 @@ const clockText = (minutes) => {
 function TimerCard({ timer, total, onToggle, onCommit, busy }) {
   const [draft, setDraft] = useState(null);
   const goal = timer.goal_minutes;
-  const shown = draft ?? total;
+  // Whole minutes on the slider; its end is the goal itself, even a goal like 12.5 min.
+  const top = goal === null ? 0 : Math.ceil(goal);
+  const shown = draft === null ? total : Math.min(draft, goal);
   const done = goal !== null && shown + 1e-9 >= goal;
   const commit = () => {
     if (draft === null) return;
-    const value = draft;
+    const value = Math.min(draft, goal);
     setDraft(null);
     onCommit(timer, value);
   };
+  // A drag released outside the slider sends no pointerup: save once it rests.
+  useEffect(() => {
+    if (draft === null) return undefined;
+    const id = setTimeout(commit, 600);
+    return () => clearTimeout(id);
+  });
 
   return (
     <li
@@ -56,9 +64,9 @@ function TimerCard({ timer, total, onToggle, onCommit, busy }) {
         <input
           type="range"
           min={0}
-          max={goal}
+          max={top}
           step={1}
-          value={Math.min(goal, Math.floor(shown))}
+          value={done ? top : Math.floor(shown)}
           onChange={(event) => setDraft(Number(event.target.value))}
           onPointerUp={commit}
           onKeyUp={commit}

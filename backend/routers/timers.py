@@ -129,8 +129,25 @@ def _write_own(
     return own
 
 
-def _settle(db: Session, user: models.User, habit: models.CultivatedHabit, now: datetime) -> bool:
-    """Close a run that ended by itself: the goal was reached or its day is over."""
+def _claim(db: Session, timer: models.CultivationTimer) -> bool:
+    """Take the run for writing; ``False`` when another request has already written it."""
+    taken = (
+        db.query(models.CultivationTimer)
+        .filter(models.CultivationTimer.id == timer.id, models.CultivationTimer.started_at == timer.started_at)
+        .update({models.CultivationTimer.started_at: None}, synchronize_session=False)
+    )
+    if not taken:
+        db.expire(timer)
+    return bool(taken)
+
+
+def close_run(
+    db: Session, user: models.User, habit: models.CultivatedHabit, now: datetime, force: bool = False
+) -> bool:
+    """Write a run that ended by itself (the goal was reached or its day is over), or any run with ``force``.
+
+    Nothing is committed here. The time already recorded is never lowered.
+    """
     timer = _timer(db, habit)
     if timer is None or timer.started_at is None or habit.tracker_id is None:
         return False
@@ -143,14 +160,15 @@ def _settle(db: Session, user: models.User, habit: models.CultivatedHabit, now: 
     goal = _goal(habit, data, tracker.unit, day)
     left = (goal - logged) if goal is not None else (day_end - started).total_seconds() / 60
     end, stopped = cv.timer_run_end(started, now, left, day_end)
-    if not stopped:
+    if not (stopped or force) or not _claim(db, timer):
         return False
     own = _own_log(timer, logs)
-    others = logged - (_minutes([own], per) if own else 0.0)
-    if goal is not None and end < day_end:
-        minutes = goal - others  # the goal is met exactly, not to the hundredth
+    own_minutes = _minutes([own], per) if own else 0.0
+    if goal is not None and end < day_end and end >= started + timedelta(minutes=max(left, 0.0)):
+        # The goal is met exactly, not to the hundredth; a goal already met adds nothing.
+        minutes = own_minutes + max(goal - logged, 0.0)
     else:
-        minutes = round(logged - others + (end - started).total_seconds() / 60, PRECISION)
+        minutes = round(own_minutes + (end - started).total_seconds() / 60, PRECISION)
     # The log must stay inside its day: a run cut at midnight is written a moment before it.
     _write_own(db, user, tracker, timer, own, minutes, per, min(end, day_end - timedelta(microseconds=1)))
     timer.started_at = None
@@ -166,14 +184,17 @@ def settle_timers(db: Session, user: models.User) -> None:
         .filter(models.CultivatedHabit.user_id == user.id, models.CultivationTimer.started_at.isnot(None))
         .all()
     )
-    changed = False
+    written = []
     for habit in running:
         try:
-            changed |= _settle(db, user, habit, now)
+            if close_run(db, user, habit, now):
+                written.append(habit)
         except HTTPException:
             continue  # the habit can no longer have a timer: leave the run as it is
-    if changed:
+    if written:
         db.commit()
+        for habit in written:
+            _announce(db, user, habit)
 
 
 def _state(db: Session, user: models.User, habit: models.CultivatedHabit) -> dict:
@@ -224,10 +245,17 @@ def _timer_habits(db: Session, user: models.User) -> list[models.CultivatedHabit
     return out
 
 
-def _commit_state(db: Session, user: models.User, habit: models.CultivatedHabit) -> dict:
-    db.commit()
+def _announce(db: Session, user: models.User, habit: models.CultivatedHabit) -> None:
+    """Tell webhooks when the added time pushed the streak onto a round number."""
     tracker = db.query(models.Tracker).filter(models.Tracker.id == habit.tracker_id).first()
-    _announce_streak_milestone(db, tracker, user, PeriodContext.for_user(user))
+    if tracker is not None:
+        _announce_streak_milestone(db, tracker, user, PeriodContext.for_user(user))
+
+
+def _commit_state(db: Session, user: models.User, habit: models.CultivatedHabit, added: bool) -> dict:
+    db.commit()
+    if added:
+        _announce(db, user, habit)
     return _state(db, user, habit)
 
 
@@ -281,19 +309,9 @@ def pause_timer(
     _require_write(request)
     habit = _writable_habit(db, current_user, habit_id)
     settle_timers(db, current_user)
-    timer = _timer(db, habit)
-    if timer is None or timer.started_at is None:
+    if not close_run(db, current_user, habit, utcnow(), force=True):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер не йде")
-    tracker, per, _ = _setup(db, current_user, habit)
-    now = utcnow()
-    started = ensure_utc(timer.started_at)
-    logs = _day_logs(db, current_user, tracker, _local_day(current_user, started))
-    own = _own_log(timer, logs)
-    own_minutes = _minutes([own], per) if own else 0.0
-    minutes = round(own_minutes + (now - started).total_seconds() / 60, PRECISION)
-    _write_own(db, current_user, tracker, timer, own, minutes, per, now)
-    timer.started_at = None
-    return _commit_state(db, current_user, habit)
+    return _commit_state(db, current_user, habit, added=True)
 
 
 @router.put("/habits/{habit_id}/timer")
@@ -326,8 +344,9 @@ def set_timer_total(
         )
     goal = _goal(habit, data, tracker.unit, today)
     minutes = goal if goal is not None and abs(payload.minutes - goal) < 1e-6 else payload.minutes
+    before = _minutes(logs, per)
     _write_own(db, current_user, tracker, timer, own, minutes - others, per, own.timestamp if own else now)
     if timer.started_at is not None:
         # A run goes on from the new total; it ends at once when the goal is already reached.
         timer.started_at = None if goal is not None and minutes + 1e-9 >= goal else now
-    return _commit_state(db, current_user, habit)
+    return _commit_state(db, current_user, habit, added=minutes > before + 1e-9)
