@@ -24,8 +24,6 @@ from .logs import _announce_streak_milestone
 router = APIRouter(prefix="/cultivation", tags=["timers"])
 
 TIMER_NOTE = "таймер"
-# Minutes are kept to the hundredth; the goal itself is matched exactly.
-PRECISION = 2
 
 
 class TimerTotal(BaseModel):
@@ -168,7 +166,7 @@ def close_run(
         # The goal is met exactly, not to the hundredth; a goal already met adds nothing.
         minutes = own_minutes + max(goal - logged, 0.0)
     else:
-        minutes = round(own_minutes + (end - started).total_seconds() / 60, PRECISION)
+        minutes = own_minutes + max(0.0, (end - started).total_seconds()) / 60
     # The log must stay inside its day: a run cut at midnight is written a moment before it.
     _write_own(db, user, tracker, timer, own, minutes, per, min(end, day_end - timedelta(microseconds=1)))
     timer.started_at = None
@@ -197,7 +195,7 @@ def settle_timers(db: Session, user: models.User) -> None:
             _announce(db, user, habit)
 
 
-def _state(db: Session, user: models.User, habit: models.CultivatedHabit) -> dict:
+def _state(db: Session, user: models.User, habit: models.CultivatedHabit, *, require_active: bool = False) -> dict:
     tracker, per, data = _setup(db, user, habit)
     today = _today(user)
     timer = _timer(db, habit)
@@ -206,13 +204,18 @@ def _state(db: Session, user: models.User, habit: models.CultivatedHabit) -> dic
     running = timer is not None and timer.started_at is not None
     started = ensure_utc(timer.started_at) if running else None
     spec = cv.spec_for(data["staged"], today) or {}
+    if require_active:
+        if spec.get(cv.PAUSED):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Звичку призупинено")
+        if spec.get("stage") not in cv.ACTIVE_STAGES:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Звичка ще не активна")
     return {
         "habit_id": habit.id,
         "name": spec.get("name", ""),
         "unit": tracker.unit,
         "date": today.isoformat(),
         "goal_minutes": goal,
-        "logged_minutes": round(logged, PRECISION),
+        "logged_minutes": logged,
         "running": running,
         "started_at": started.isoformat() if started else None,
         "elapsed_seconds": max(0.0, (utcnow() - started).total_seconds()) if started else 0.0,
@@ -281,11 +284,9 @@ def start_timer(
     db: Session = Depends(get_db),
 ):
     _require_write(request)
-    habit = _writable_habit(db, current_user, habit_id)
     settle_timers(db, current_user)
-    state = _state(db, current_user, habit)
-    if state["paused_habit"]:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Звичку призупинено")
+    habit = _writable_habit(db, current_user, habit_id, lock=True)
+    state = _state(db, current_user, habit, require_active=True)
     if state["running"]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер уже йде")
     if state["done"]:
@@ -307,8 +308,7 @@ def pause_timer(
     db: Session = Depends(get_db),
 ):
     _require_write(request)
-    habit = _writable_habit(db, current_user, habit_id)
-    settle_timers(db, current_user)
+    habit = _writable_habit(db, current_user, habit_id, lock=True)
     if not close_run(db, current_user, habit, utcnow(), force=True):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер не йде")
     return _commit_state(db, current_user, habit, added=True)
@@ -324,11 +324,11 @@ def set_timer_total(
 ):
     """Set today's total (the slider): a run keeps going from the new value; below the goal the day is not done."""
     _require_write(request)
-    habit = _writable_habit(db, current_user, habit_id)
     settle_timers(db, current_user)
+    habit = _writable_habit(db, current_user, habit_id, lock=True)
     tracker, per, data = _setup(db, current_user, habit)
-    today = _today(current_user)
     now = utcnow()
+    today = _local_day(current_user, now)
     timer = _timer(db, habit)
     if timer is None:
         timer = models.CultivationTimer(habit_id=habit.id)
@@ -340,7 +340,7 @@ def set_timer_total(
     if payload.minutes + 1e-9 < others:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Інші записи за сьогодні вже дають {round(others, PRECISION):g} хв",
+            detail=f"Інші записи за сьогодні вже дають {round(others, 2):g} хв",
         )
     goal = _goal(habit, data, tracker.unit, today)
     minutes = goal if goal is not None and abs(payload.minutes - goal) < 1e-6 else payload.minutes

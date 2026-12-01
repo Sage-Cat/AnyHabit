@@ -154,19 +154,23 @@ def _settle_timers(db: Session, user: models.User) -> None:
     settle_timers(db, user)
 
 
-def _get_habit(db: Session, user: models.User, habit_id: int) -> models.CultivatedHabit:
-    habit = (
-        db.query(models.CultivatedHabit)
-        .filter(models.CultivatedHabit.id == habit_id, models.CultivatedHabit.user_id == user.id)
-        .first()
+def _get_habit(db: Session, user: models.User, habit_id: int, *, lock: bool = False) -> models.CultivatedHabit:
+    query = db.query(models.CultivatedHabit).filter(
+        models.CultivatedHabit.id == habit_id, models.CultivatedHabit.user_id == user.id
     )
+    if lock:
+        # SQLite does not support SELECT FOR UPDATE. Acquire the write lock
+        # before reading the state, even when the habit has no timer row yet.
+        query.update({models.CultivatedHabit.id: models.CultivatedHabit.id}, synchronize_session=False)
+        query = query.populate_existing()
+    habit = query.first()
     if habit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Звичку не знайдено")
     return habit
 
 
-def _writable_habit(db: Session, user: models.User, habit_id: int) -> models.CultivatedHabit:
-    habit = _get_habit(db, user, habit_id)
+def _writable_habit(db: Session, user: models.User, habit_id: int, *, lock: bool = False) -> models.CultivatedHabit:
+    habit = _get_habit(db, user, habit_id, lock=lock)
     if habit.archived_at is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Звичку архівовано: спершу поверніть її з архіву"
@@ -1151,6 +1155,9 @@ def sync_habit_pause(db: Session, habit: models.CultivatedHabit, paused: bool, a
 
 def sync_pause(db: Session, tracker: models.Tracker, request: Request) -> None:
     """Pause or resume the habits a tracker feeds so that they follow it (a stopped or archived tracker pauses)."""
+    # Publish the pending tracker change within this transaction before reading
+    # timers, so a concurrent start sees either the active or the paused habit.
+    db.flush()
     habits = (
         db.query(models.CultivatedHabit)
         .filter(models.CultivatedHabit.tracker_id == tracker.id, models.CultivatedHabit.archived_at.is_(None))
@@ -1407,7 +1414,7 @@ def archive_habit(
     db: Session = Depends(get_db),
 ):
     _require_write(request)
-    habit = _get_habit(db, current_user, habit_id)
+    habit = _get_habit(db, current_user, habit_id, lock=True)
     if habit.archived_at is None:
         _stop_timer(db, current_user, habit)
     habit.archived_at = habit.archived_at or utcnow()

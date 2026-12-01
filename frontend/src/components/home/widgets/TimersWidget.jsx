@@ -19,7 +19,7 @@ function TimerCard({ timer, total, onToggle, onCommit, busy }) {
   // Whole minutes on the slider; its end is the goal itself, even a goal like 12.5 min.
   const top = goal === null ? 0 : Math.ceil(goal);
   const shown = draft === null ? total : Math.min(draft, goal);
-  const done = goal !== null && shown + 1e-9 >= goal;
+  const done = draft === null && !timer.running ? timer.done : goal !== null && shown + 1e-9 >= goal;
   const commit = () => {
     if (draft === null) return;
     const value = Math.min(draft, goal);
@@ -120,26 +120,26 @@ export function TimersWidget() {
 
   useEffect(() => {
     reload();
+    // Refresh finished timers at midnight and pick up starts from other clients.
+    const sync = setInterval(reload, 60000);
     window.addEventListener('habits-changed', reload);
-    return () => window.removeEventListener('habits-changed', reload);
+    return () => {
+      clearInterval(sync);
+      window.removeEventListener('habits-changed', reload);
+    };
   }, [reload]);
 
   const running = timers?.some((timer) => timer.running);
   useEffect(() => {
     if (!running) return undefined;
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    // The server ends a run at midnight too; reading back each minute also keeps the clock true.
-    const sync = setInterval(reload, 60000);
-    return () => {
-      clearInterval(tick);
-      clearInterval(sync);
-    };
-  }, [running, reload]);
+    return () => clearInterval(tick);
+  }, [running]);
 
   const totalOf = (timer) => {
     const run = timer.running ? (timer.elapsed_seconds + Math.max(0, now - loaded.at) / 1000) / 60 : 0;
     const total = timer.logged_minutes + run;
-    return timer.goal_minutes === null ? total : Math.min(total, timer.goal_minutes);
+    return timer.running && timer.goal_minutes !== null ? Math.min(total, timer.goal_minutes) : total;
   };
 
   // At the goal the server stops the run and writes it; read it back once.
