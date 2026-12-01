@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -3203,15 +3204,20 @@ def main() -> int:
         timed.patch("/auth/me", json={"timezone": "Europe/Kyiv"})
         t_today = datetime.now(TZ).date()
 
-        def timed_habit(name: str, unit: str, goal: float, since: date) -> dict:
+        def timed_habit(name: str, unit: str, goal: float, since: date, stage: str = "formation") -> dict:
             return timed.post(
                 "/cultivation/habits",
                 json={
                     "kind": "build",
-                    "spec": {"name": name, "unit": unit, "stage": "formation", "start_date": since.isoformat(),
-                             "level": {"min_amount": goal}},
+                    "spec": {
+                        "name": name,
+                        "unit": unit,
+                        "stage": stage,
+                        "start_date": since.isoformat(),
+                        "level": {"min_amount": goal},
+                    },
                     "reason": "timer test",
-                    "effective_from": since.isoformat(),
+                    "effective_from": min(since, t_today).isoformat(),
                 },
             ).json()
 
@@ -3244,6 +3250,7 @@ def main() -> int:
 
         focus = timed_habit("Focus", "хв", 30, t_today)
         pages = timed_habit("Pages", "pages", 30, t_today)
+        planned_timer = timed_habit("Tomorrow", "хв", 30, t_today + timedelta(days=1), "planned")
         listed = [t["habit_id"] for t in timed.get("/cultivation/timers").json()]
         check(
             "only habits counted in time have a timer",
@@ -3252,6 +3259,21 @@ def main() -> int:
             and timed.post(f"/cultivation/habits/{pages['id']}/timer/start").status_code == 400,
             str(listed),
         )
+        check(
+            "a future habit's timer cannot be started",
+            planned_timer["id"] not in listed
+            and timed.post(f"/cultivation/habits/{planned_timer['id']}/timer/start").status_code == 409,
+        )
+        parallel = timed_habit("Parallel start", "хв", 30, t_today)
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(
+                workers.map(lambda _: timed.post(f"/cultivation/habits/{parallel['id']}/timer/start"), range(4))
+            )
+        check(
+            "simultaneous first starts open a single run",
+            sorted(r.status_code for r in results) == [200, 409, 409, 409],
+        )
+        timed.post(f"/cultivation/habits/{parallel['id']}/timer/pause")
         first_start = timed.post(f"/cultivation/habits/{focus['id']}/timer/start")
         check(
             "a timer starts once",
@@ -3264,6 +3286,12 @@ def main() -> int:
         check(
             "another user cannot see the timer",
             other.get(f"/cultivation/habits/{focus['id']}/timer").status_code == 404,
+        )
+        fractional = timed_habit("Fractional", "хв", 30, t_today)
+        below = timed.put(f"/cultivation/habits/{fractional['id']}/timer", json={"minutes": 29.999}).json()
+        check(
+            "a value just below the goal is not rounded to completion",
+            below.get("logged_minutes") == 29.999 and below.get("done") is False,
         )
         if time(1, 0) <= datetime.now(TZ).time() <= time(23, 0):
             set_started(focus["id"], datetime.now(TZ) - timedelta(minutes=10))
