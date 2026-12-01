@@ -119,9 +119,14 @@ export function TimersWidget() {
   const running = timers?.some((timer) => timer.running);
   useEffect(() => {
     if (!running) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [running]);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    // The server ends a run at midnight too; reading back each minute also keeps the clock true.
+    const sync = setInterval(reload, 60000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(sync);
+    };
+  }, [running, reload]);
 
   const totalOf = (timer) => {
     const run = timer.running ? (timer.elapsed_seconds + Math.max(0, now - loaded.at) / 1000) / 60 : 0;
