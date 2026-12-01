@@ -3329,6 +3329,53 @@ def main() -> int:
                 timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 3}).status_code == 409
                 and timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 8}).json()["logged_minutes"] == 8,
             )
+            from backend.routers import timers as timer_router
+
+            kept = timed_habit("Kept", "хв", 30, t_today)
+            timed.post(f"/cultivation/habits/{kept['id']}/timer/start")
+            set_started(kept["id"], datetime.now(TZ) - timedelta(minutes=20))
+            timed.post(f"/cultivation/habits/{kept['id']}/timer/pause")
+            timed.post(f"/cultivation/habits/{kept['id']}/timer/start")
+            timed.post(f"/trackers/{kept['tracker']['id']}/logs/", json={"amount": 15})
+            kept_state = timer_of(kept["id"])
+            check(
+                "reaching the goal never lowers the time already recorded",
+                kept_state.get("running") is False and 34.9 <= kept_state.get("logged_minutes", 0) <= 35.3,
+                str(kept_state),
+            )
+            raced = timed_habit("Raced", "хв", 30, t_today)
+            timed.post(f"/cultivation/habits/{raced['id']}/timer/start")
+            set_started(raced["id"], datetime.now(TZ) - timedelta(minutes=5))
+            with SessionLocal() as stale:
+                stale_habit = stale.get(db_models.CultivatedHabit, raced["id"])
+                stale_user = stale.get(db_models.User, stale_habit.user_id)
+                stale.query(db_models.CultivationTimer).filter_by(habit_id=raced["id"]).one()
+                timed.post(f"/cultivation/habits/{raced['id']}/timer/pause")
+                second = timer_router.close_run(stale, stale_user, stale_habit, datetime.now(TZ), force=True)
+                stale.commit()
+            raced_logs = timed.get(f"/trackers/{raced['tracker']['id']}/logs/").json()
+            check(
+                "a run is written once even when two requests close it",
+                second is False and len(raced_logs) == 1,
+                f"{second} {raced_logs}",
+            )
+            archived = timed_habit("Shelved", "хв", 30, t_today)
+            timed.post(f"/cultivation/habits/{archived['id']}/timer/start")
+            set_started(archived["id"], datetime.now(TZ) - timedelta(minutes=5))
+            timed.post(f"/cultivation/habits/{archived['id']}/archive")
+            shelved_logs = timed.get(f"/trackers/{archived['tracker']['id']}/logs/").json()
+            stopped = timed_habit("Stopped", "хв", 30, t_today)
+            timed.post(f"/cultivation/habits/{stopped['id']}/timer/start")
+            set_started(stopped["id"], datetime.now(TZ) - timedelta(minutes=5))
+            timed.put(f"/trackers/{stopped['tracker']['id']}/stop")
+            stopped_logs = timed.get(f"/trackers/{stopped['tracker']['id']}/logs/").json()
+            check(
+                "archiving or pausing a habit stops its timer with the run so far",
+                [round(log["amount"]) for log in shelved_logs] == [5]
+                and [round(log["amount"]) for log in stopped_logs] == [5]
+                and timed.get(f"/cultivation/habits/{stopped['id']}/timer").json()["running"] is False,
+                f"{shelved_logs} {stopped_logs}",
+            )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
