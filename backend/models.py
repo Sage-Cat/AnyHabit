@@ -248,6 +248,21 @@ class CultivationMode(Base):
     ended_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class CultivationTimer(Base):
+    """A habit's timer: running since ``started_at`` or paused (``None``).
+
+    The time is kept in the tracker's logs, not here: a pause or the end of the
+    goal adds the run to the timer's own log of that day (``log_id``).
+    """
+
+    __tablename__ = "cultivation_timers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    habit_id = Column(Integer, ForeignKey("cultivated_habits.id", ondelete="CASCADE"), unique=True, nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    log_id = Column(Integer, ForeignKey("habit_logs.id", ondelete="SET NULL"), nullable=True)
+
+
 class CultivationProfile(Base):
     """Per-user cultivation settings: rank ladder overrides."""
 

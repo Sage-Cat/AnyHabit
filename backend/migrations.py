@@ -475,6 +475,10 @@ def _m_cultivation_mode_author(connection: Connection) -> None:
         _add_column_if_missing(connection, "cultivation_modes", "author", "VARCHAR DEFAULT 'user'")
 
 
+def _m_cultivation_timers(connection: Connection) -> None:
+    """Habit timers: ``create_all`` builds the table; this records the schema change."""
+
+
 MIGRATIONS: list[tuple[str, callable]] = [
     ("0001_group_tables", _m_group_tables),
     ("0002_seed_bootstrap_user", _m_seed_bootstrap_user),
@@ -496,6 +500,7 @@ MIGRATIONS: list[tuple[str, callable]] = [
     ("0018_webhooks", _m_webhooks),
     ("0019_cultivation", _m_cultivation),
     ("0020_cultivation_mode_author", _m_cultivation_mode_author),
+    ("0021_cultivation_timers", _m_cultivation_timers),
 ]
 
 

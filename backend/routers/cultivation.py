@@ -137,6 +137,13 @@ def _today(user: models.User) -> date:
     return utcnow().astimezone(resolve_timezone(user.timezone)).date()
 
 
+def _settle_timers(db: Session, user: models.User) -> None:
+    """Write the runs of timers that reached their goal while nobody looked, before reading the days."""
+    from .timers import settle_timers  # the timers build on this module
+
+    settle_timers(db, user)
+
+
 def _get_habit(db: Session, user: models.User, habit_id: int) -> models.CultivatedHabit:
     habit = (
         db.query(models.CultivatedHabit)
@@ -597,6 +604,7 @@ DROP_NOTICE_DAYS = 7
 @router.get("/overview")
 def overview(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Everything the home screen needs: active, integrated and planned habits plus the rank."""
+    _settle_timers(db, current_user)
     habits = (
         db.query(models.CultivatedHabit)
         .filter(models.CultivatedHabit.user_id == current_user.id, models.CultivatedHabit.archived_at.is_(None))
@@ -642,6 +650,7 @@ def stats(
     db: Session = Depends(get_db),
 ):
     """All non-planned habits together: day states, 7-day rolling success and totals."""
+    _settle_timers(db, current_user)
     today = _today(current_user)
     habits = (
         db.query(models.CultivatedHabit)
@@ -683,6 +692,7 @@ def progress(
     db: Session = Depends(get_db),
 ):
     """Cultivation progress: «Прорив» per day, readiness and stage path per habit, deviations per month."""
+    _settle_timers(db, current_user)
     today = _today(current_user)
     habits = (
         db.query(models.CultivatedHabit)
@@ -751,6 +761,7 @@ def list_habits(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _settle_timers(db, current_user)
     query = db.query(models.CultivatedHabit).filter(models.CultivatedHabit.user_id == current_user.id)
     if not include_archived:
         query = query.filter(models.CultivatedHabit.archived_at.is_(None))
@@ -843,6 +854,7 @@ def get_habit(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _settle_timers(db, current_user)
     return _analyse(db, current_user, _get_habit(db, current_user, habit_id), history_days=history_days)
 
 
@@ -854,6 +866,7 @@ def habit_days(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _settle_timers(db, current_user)
     habit = _get_habit(db, current_user, habit_id)
     today = _today(current_user)
     versions = _versions(db, habit)

@@ -600,6 +600,49 @@ def pending_on(kind: str, spec: dict | None, day: Day | None, on: date) -> bool:
     return day is None or day.status == "no_data"
 
 
+# Units a timer can count in, as minutes per unit.
+TIME_UNITS = {
+    "хв": 1,
+    "хв.": 1,
+    "хвилин": 1,
+    "хвилини": 1,
+    "min": 1,
+    "mins": 1,
+    "minutes": 1,
+    "год": 60,
+    "год.": 60,
+    "годин": 60,
+    "години": 60,
+    "h": 60,
+    "hours": 60,
+}
+
+
+def minutes_per_unit(unit: str | None) -> int | None:
+    """Minutes in one unit of a time tracker, or ``None`` when the unit is not time."""
+    return TIME_UNITS.get((unit or "").strip().lower())
+
+
+def timer_goal_minutes(kind: str, spec: dict | None, unit: str | None) -> float | None:
+    """The day's goal of a timer in minutes: the level's amount of an accumulating habit counted in time."""
+    per = minutes_per_unit(unit)
+    amount = ((spec or {}).get("level") or {}).get("min_amount")
+    if kind != "build" or per is None or amount is None or float(amount) <= 0:
+        return None
+    return float(amount) * per
+
+
+def timer_run_end(started: datetime, now: datetime, left_minutes: float, day_end: datetime) -> tuple[datetime, bool]:
+    """Where a running timer's run ends and whether it stopped by itself.
+
+    It stops when the day's goal is reached or at the end of the day it started
+    on; a run never spills into the next day.
+    """
+    reach = started + timedelta(minutes=max(left_minutes, 0.0))
+    stop = min(reach, day_end)
+    return (stop, True) if stop <= now else (now, False)
+
+
 def parse_note(note: str) -> dict:
     """Split a structured log note into reason / next-day state / free text."""
     fields = {"reason": "", "state": "", "note": []}

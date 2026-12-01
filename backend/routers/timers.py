@@ -1,0 +1,333 @@
+"""Habit timers: count the time of an accumulating habit kept in minutes or hours.
+
+A timer runs or is paused. A pause, the day's goal or the end of the day adds
+the run to the timer's own log of that day, so the facts stay in the tracker
+like any other record. Setting the day's total (the slider) rewrites that log:
+moved below the goal, the day is no longer done.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from .. import cultivation as cv
+from .. import models, webhooks
+from ..deps import get_current_user, get_db
+from ..time_utils import PeriodContext, ensure_utc, resolve_timezone, utcnow
+from .cultivation import _get_habit, _load, _require_write, _today, _writable_habit
+from .logs import _announce_streak_milestone
+
+router = APIRouter(prefix="/cultivation", tags=["timers"])
+
+TIMER_NOTE = "таймер"
+# Minutes are kept to the hundredth; the goal itself is matched exactly.
+PRECISION = 2
+
+
+class TimerTotal(BaseModel):
+    minutes: float = Field(ge=0, le=24 * 60, description="The day's total in minutes, the timer's own log included")
+
+
+def _day_bounds(user: models.User, day: date) -> tuple[datetime, datetime]:
+    """A local calendar day as UTC instants, so a DST day keeps its real length."""
+    tz = resolve_timezone(user.timezone)
+    start = datetime.combine(day, time.min, tz)
+    end = datetime.combine(day + timedelta(days=1), time.min, tz)
+    return ensure_utc(start), ensure_utc(end)
+
+
+def _local_day(user: models.User, moment: datetime) -> date:
+    return ensure_utc(moment).astimezone(resolve_timezone(user.timezone)).date()
+
+
+def _setup(db: Session, user: models.User, habit: models.CultivatedHabit) -> tuple[models.Tracker, int, dict]:
+    """The habit's tracker, minutes per unit and loaded data; 400 when the habit cannot have a timer."""
+    tracker = (
+        db.query(models.Tracker).filter(models.Tracker.id == habit.tracker_id).first()
+        if habit.tracker_id is not None
+        else None
+    )
+    per = cv.minutes_per_unit(tracker.unit if tracker else None)
+    if habit.kind != "build" or tracker is None or per is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Таймер — лише для звички-накопичення в хвилинах чи годинах",
+        )
+    return tracker, per, _load(db, user, habit)
+
+
+def _goal(habit: models.CultivatedHabit, data: dict, unit: str, day: date) -> float | None:
+    return cv.timer_goal_minutes(habit.kind, cv.spec_for(data["staged"], day), unit)
+
+
+def _timer(db: Session, habit: models.CultivatedHabit) -> models.CultivationTimer | None:
+    return db.query(models.CultivationTimer).filter(models.CultivationTimer.habit_id == habit.id).first()
+
+
+def _day_logs(db: Session, user: models.User, tracker: models.Tracker, day: date) -> list[models.HabitLog]:
+    start, end = _day_bounds(user, day)
+    return (
+        db.query(models.HabitLog)
+        .filter(
+            models.HabitLog.tracker_id == tracker.id,
+            models.HabitLog.user_id == user.id,
+            models.HabitLog.timestamp >= start,
+            models.HabitLog.timestamp < end,
+        )
+        .all()
+    )
+
+
+def _own_log(timer: models.CultivationTimer | None, logs: list[models.HabitLog]) -> models.HabitLog | None:
+    if timer is None or timer.log_id is None:
+        return None
+    return next((log for log in logs if log.id == timer.log_id), None)
+
+
+def _minutes(logs: list[models.HabitLog], per: int) -> float:
+    return sum(float(log.amount or 0) for log in logs) * per
+
+
+def _write_own(
+    db: Session,
+    user: models.User,
+    tracker: models.Tracker,
+    timer: models.CultivationTimer,
+    own: models.HabitLog | None,
+    minutes: float,
+    per: int,
+    at: datetime,
+) -> models.HabitLog | None:
+    """Set the timer's own log of ``at``'s day to ``minutes``; none at all for zero."""
+    if minutes <= 0:
+        if own is not None:
+            db.delete(own)
+        timer.log_id = None
+        return None
+    amount = minutes / per
+    if own is None:
+        own = models.HabitLog(tracker_id=tracker.id, user_id=user.id, amount=amount, note=TIMER_NOTE, timestamp=at)
+        db.add(own)
+        db.flush()
+        timer.log_id = own.id
+        webhooks.dispatch(
+            db,
+            user.id,
+            "log.created",
+            {
+                "log": {"id": own.id, "amount": own.amount, "note": own.note, "timestamp": own.timestamp},
+                "tracker": {"id": tracker.id, "name": tracker.name, "unit": tracker.unit, "type": tracker.type},
+            },
+        )
+    else:
+        own.amount = amount
+        own.timestamp = at
+    return own
+
+
+def _settle(db: Session, user: models.User, habit: models.CultivatedHabit, now: datetime) -> bool:
+    """Close a run that ended by itself: the goal was reached or its day is over."""
+    timer = _timer(db, habit)
+    if timer is None or timer.started_at is None or habit.tracker_id is None:
+        return False
+    tracker, per, data = _setup(db, user, habit)
+    started = ensure_utc(timer.started_at)
+    day = _local_day(user, started)
+    _, day_end = _day_bounds(user, day)
+    logs = _day_logs(db, user, tracker, day)
+    logged = _minutes(logs, per)
+    goal = _goal(habit, data, tracker.unit, day)
+    left = (goal - logged) if goal is not None else (day_end - started).total_seconds() / 60
+    end, stopped = cv.timer_run_end(started, now, left, day_end)
+    if not stopped:
+        return False
+    own = _own_log(timer, logs)
+    others = logged - (_minutes([own], per) if own else 0.0)
+    if goal is not None and end < day_end:
+        minutes = goal - others  # the goal is met exactly, not to the hundredth
+    else:
+        minutes = round(logged - others + (end - started).total_seconds() / 60, PRECISION)
+    # The log must stay inside its day: a run cut at midnight is written a moment before it.
+    _write_own(db, user, tracker, timer, own, minutes, per, min(end, day_end - timedelta(microseconds=1)))
+    timer.started_at = None
+    return True
+
+
+def settle_timers(db: Session, user: models.User) -> None:
+    """Close every run that ended by itself, so the days read from the logs are up to date."""
+    now = utcnow()
+    running = (
+        db.query(models.CultivatedHabit)
+        .join(models.CultivationTimer, models.CultivationTimer.habit_id == models.CultivatedHabit.id)
+        .filter(models.CultivatedHabit.user_id == user.id, models.CultivationTimer.started_at.isnot(None))
+        .all()
+    )
+    changed = False
+    for habit in running:
+        try:
+            changed |= _settle(db, user, habit, now)
+        except HTTPException:
+            continue  # the habit can no longer have a timer: leave the run as it is
+    if changed:
+        db.commit()
+
+
+def _state(db: Session, user: models.User, habit: models.CultivatedHabit) -> dict:
+    tracker, per, data = _setup(db, user, habit)
+    today = _today(user)
+    timer = _timer(db, habit)
+    logged = _minutes(_day_logs(db, user, tracker, today), per)
+    goal = _goal(habit, data, tracker.unit, today)
+    running = timer is not None and timer.started_at is not None
+    started = ensure_utc(timer.started_at) if running else None
+    spec = cv.spec_for(data["staged"], today) or {}
+    return {
+        "habit_id": habit.id,
+        "name": spec.get("name", ""),
+        "unit": tracker.unit,
+        "date": today.isoformat(),
+        "goal_minutes": goal,
+        "logged_minutes": round(logged, PRECISION),
+        "running": running,
+        "started_at": started.isoformat() if started else None,
+        "elapsed_seconds": max(0.0, (utcnow() - started).total_seconds()) if started else 0.0,
+        "done": goal is not None and logged + 1e-9 >= goal,
+        "paused_habit": bool(spec.get(cv.PAUSED)),
+    }
+
+
+def _timer_habits(db: Session, user: models.User) -> list[models.CultivatedHabit]:
+    """Active, unpaused habits whose day can be counted by a timer."""
+    habits = (
+        db.query(models.CultivatedHabit)
+        .filter(
+            models.CultivatedHabit.user_id == user.id,
+            models.CultivatedHabit.archived_at.is_(None),
+            models.CultivatedHabit.kind == "build",
+        )
+        .order_by(models.CultivatedHabit.id)
+        .all()
+    )
+    out = []
+    today = _today(user)
+    for habit in habits:
+        tracker = db.query(models.Tracker).filter(models.Tracker.id == habit.tracker_id).first()
+        if tracker is None or cv.minutes_per_unit(tracker.unit) is None:
+            continue
+        spec = cv.spec_for(_load(db, user, habit)["staged"], today) or {}
+        if spec.get("stage") in cv.ACTIVE_STAGES and not spec.get(cv.PAUSED):
+            out.append(habit)
+    return out
+
+
+def _commit_state(db: Session, user: models.User, habit: models.CultivatedHabit) -> dict:
+    db.commit()
+    tracker = db.query(models.Tracker).filter(models.Tracker.id == habit.tracker_id).first()
+    _announce_streak_milestone(db, tracker, user, PeriodContext.for_user(user))
+    return _state(db, user, habit)
+
+
+@router.get("/timers")
+def list_timers(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Timers of the active habits counted in time, each with today's total and goal."""
+    settle_timers(db, current_user)
+    return [_state(db, current_user, habit) for habit in _timer_habits(db, current_user)]
+
+
+@router.get("/habits/{habit_id}/timer")
+def get_timer(habit_id: int, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    habit = _get_habit(db, current_user, habit_id)
+    settle_timers(db, current_user)
+    return _state(db, current_user, habit)
+
+
+@router.post("/habits/{habit_id}/timer/start")
+def start_timer(
+    habit_id: int,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_write(request)
+    habit = _writable_habit(db, current_user, habit_id)
+    settle_timers(db, current_user)
+    state = _state(db, current_user, habit)
+    if state["paused_habit"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Звичку призупинено")
+    if state["running"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер уже йде")
+    if state["done"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ціль на сьогодні вже досягнуто")
+    timer = _timer(db, habit)
+    if timer is None:
+        timer = models.CultivationTimer(habit_id=habit.id)
+        db.add(timer)
+    timer.started_at = utcnow()
+    db.commit()
+    return _state(db, current_user, habit)
+
+
+@router.post("/habits/{habit_id}/timer/pause")
+def pause_timer(
+    habit_id: int,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_write(request)
+    habit = _writable_habit(db, current_user, habit_id)
+    settle_timers(db, current_user)
+    timer = _timer(db, habit)
+    if timer is None or timer.started_at is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер не йде")
+    tracker, per, _ = _setup(db, current_user, habit)
+    now = utcnow()
+    started = ensure_utc(timer.started_at)
+    logs = _day_logs(db, current_user, tracker, _local_day(current_user, started))
+    own = _own_log(timer, logs)
+    own_minutes = _minutes([own], per) if own else 0.0
+    minutes = round(own_minutes + (now - started).total_seconds() / 60, PRECISION)
+    _write_own(db, current_user, tracker, timer, own, minutes, per, now)
+    timer.started_at = None
+    return _commit_state(db, current_user, habit)
+
+
+@router.put("/habits/{habit_id}/timer")
+def set_timer_total(
+    habit_id: int,
+    payload: TimerTotal,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set today's total (the slider): a run keeps going from the new value; below the goal the day is not done."""
+    _require_write(request)
+    habit = _writable_habit(db, current_user, habit_id)
+    settle_timers(db, current_user)
+    tracker, per, data = _setup(db, current_user, habit)
+    today = _today(current_user)
+    now = utcnow()
+    timer = _timer(db, habit)
+    if timer is None:
+        timer = models.CultivationTimer(habit_id=habit.id)
+        db.add(timer)
+        db.flush()
+    logs = _day_logs(db, current_user, tracker, today)
+    own = _own_log(timer, logs)
+    others = _minutes(logs, per) - (_minutes([own], per) if own else 0.0)
+    if payload.minutes + 1e-9 < others:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Інші записи за сьогодні вже дають {round(others, PRECISION):g} хв",
+        )
+    goal = _goal(habit, data, tracker.unit, today)
+    minutes = goal if goal is not None and abs(payload.minutes - goal) < 1e-6 else payload.minutes
+    _write_own(db, current_user, tracker, timer, own, minutes - others, per, own.timestamp if own else now)
+    if timer.started_at is not None:
+        # A run goes on from the new total; it ends at once when the goal is already reached.
+        timer.started_at = None if goal is not None and minutes + 1e-9 >= goal else now
+    return _commit_state(db, current_user, habit)

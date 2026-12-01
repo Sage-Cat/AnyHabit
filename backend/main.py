@@ -26,6 +26,7 @@ from .routers import (
     journals_router,
     logs_router,
     trackers_router,
+    timers_router,
 )
 from .security import is_using_default_secret
 from .version import APP_NAME, APP_VERSION, SCHEMA_VERSION
@@ -165,3 +166,4 @@ app.include_router(legacy_import_router)
 app.include_router(developer_router)
 app.include_router(activity_router)
 app.include_router(cultivation_router)
+app.include_router(timers_router)
