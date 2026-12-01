@@ -160,6 +160,10 @@ to `backend:8000`.
 - `export_cultivation`
 - `log_sleep`
 - `mark_habit_day`
+- `get_habit_timers`
+- `start_habit_timer`
+- `pause_habit_timer`
+- `set_habit_timer_total`
 - `start_minimum_mode`
 - `end_minimum_mode`
 - `create_cultivated_habit`
@@ -197,7 +201,12 @@ own day runs from 06:00 to 06:00. A passport may set `weekdays` (1 is Monday, 7 
 Sunday): the days a record is expected. It changes no judgement, a record on another day
 counts as usual. `today.pending` is true while an active, not paused habit (not a quit one)
 expected on `today.pending_for` has no record for it; before 06:00 an evening habit still
-waits for the evening before. The rank system itself can only be changed in the web UI.
+waits for the evening before. An accumulating habit counted in minutes or hours has a
+timer (`get_habit_timers`): a pause writes the run to that day's record, at the day's goal
+it stops by itself and the day is done, and a run never goes past midnight.
+`set_habit_timer_total` sets the day's total (the slider in the web UI); below the goal the
+day is not done again. The timer is not `start_tracker` / `stop_tracker`, which pause the
+habit itself. The rank system itself can only be changed in the web UI.
 
 ## Destructive operations
 
