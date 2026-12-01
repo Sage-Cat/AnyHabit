@@ -685,6 +685,42 @@ def mark_habit_day(habit_id: int, date: str, status: DayMarkStatus, reason: str 
 
 
 @mcp.tool()
+def get_habit_timers() -> list[dict[str, Any]]:
+    """Timers of the active habits counted in minutes or hours: today's total, goal and whether one runs.
+
+    A timer is not a tracker pause: start_tracker / stop_tracker pause and resume the habit itself.
+    """
+    return api.get("/cultivation/timers")
+
+
+@mcp.tool()
+def start_habit_timer(habit_id: int) -> dict[str, Any]:
+    """Start the habit's timer (only when the user says they start working on it now).
+
+    At the day's goal it stops by itself and the day is done. Not start_tracker, which resumes a paused habit.
+    """
+    return api.post(f"/cultivation/habits/{habit_id}/timer/start")
+
+
+@mcp.tool()
+def pause_habit_timer(habit_id: int) -> dict[str, Any]:
+    """Pause the habit's timer: the run is written to today's record.
+
+    Not stop_tracker, which pauses the whole habit.
+    """
+    return api.post(f"/cultivation/habits/{habit_id}/timer/pause")
+
+
+@mcp.tool()
+def set_habit_timer_total(habit_id: int, minutes: float) -> dict[str, Any]:
+    """Set today's total of the habit's timer in minutes, as the user reported (e.g. a forgotten pause).
+
+    Below the goal the day is not done again; a running timer goes on from the new total.
+    """
+    return api.put(f"/cultivation/habits/{habit_id}/timer", json_body={"minutes": minutes})
+
+
+@mcp.tool()
 def start_minimum_mode(
     habit_id: int, reason: str, user_confirmed: bool, start_date: str | None = None
 ) -> dict[str, Any]:
