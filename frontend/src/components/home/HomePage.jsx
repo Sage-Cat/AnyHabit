@@ -11,6 +11,7 @@ import {
 import { fetchStatsApi } from '../../services/cultivationApi';
 import { HabitsChartWidget, HabitsHeatmapWidget, OverallStatsWidget } from './widgets/CultivationStatsWidgets';
 import { PendingHabitsWidget } from './widgets/PendingHabitsWidget';
+import { TimersWidget } from './widgets/TimersWidget';
 import { ApiExplorerWidget, EmbedWidget } from './widgets/DeveloperWidgets';
 import { ActivityFeedWidget, JournalFeedWidget, MoodTrendWidget, NotesWidget } from './widgets/FeedWidgets';
 import {
@@ -573,6 +574,8 @@ function HomePage() {
                         {widget.type === 'cultivationChart' && (
                           <HabitsChartWidget stats={stats} isLoading={isLoadingStats} config={widget.config || {}} />
                         )}
+
+                        {widget.type === 'cultivationTimers' && <TimersWidget />}
 
                         {widget.type === 'cultivationPending' && <PendingHabitsWidget />}
 

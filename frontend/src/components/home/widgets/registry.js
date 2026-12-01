@@ -15,6 +15,7 @@ import {
   Smile,
   Sparkles,
   Target,
+  Timer,
   Zap
 } from 'lucide-react';
 import { toSafeNumber } from './helpers';
@@ -33,6 +34,13 @@ export const WIDGET_DEFINITIONS = {
     description: 'Кожна звичка своїм кольором і всі разом: частка успішних днів.',
     defaultSize: { w: 7, h: 10, minW: 4, minH: 7 },
     defaultConfig: { days: 30 }
+  },
+  cultivationTimers: {
+    label: 'Таймери',
+    icon: Timer,
+    description: 'Таймер звичок у хв чи год: старт, пауза, повзунок. Ціль досягнуто — день виконано.',
+    defaultSize: { w: 12, h: 7, minW: 4, minH: 5 },
+    defaultConfig: {}
   },
   cultivationPending: {
     label: 'Ще без запису',
