@@ -1447,6 +1447,36 @@ def main() -> int:
         "stage progress still reads a stabilization that may drop", keep is not None and keep["target"] == "integrated"
     )
 
+    print("\n[4e] Timers")
+    check(
+        "time units are known, others are not",
+        (cv.minutes_per_unit("хв"), cv.minutes_per_unit(" Год "), cv.minutes_per_unit("pages")) == (1, 60, None),
+    )
+    check(
+        "a timer's goal is the level of an accumulating habit in minutes",
+        cv.timer_goal_minutes("build", {"level": {"min_amount": 2}}, "год") == 120
+        and cv.timer_goal_minutes("build", {"level": {}}, "хв") is None
+        and cv.timer_goal_minutes("boolean", {"level": {"min_amount": 5}}, "хв") is None
+        and cv.timer_goal_minutes("build", {"level": {"min_amount": 5}}, "pages") is None,
+    )
+    run_start = datetime(2026, 11, 3, 10, 0, tzinfo=TZ)
+    run_midnight = datetime(2026, 11, 4, 0, 0, tzinfo=TZ)
+    check(
+        "a run below the goal keeps going",
+        cv.timer_run_end(run_start, run_start + timedelta(minutes=10), 30, run_midnight)
+        == (run_start + timedelta(minutes=10), False),
+    )
+    check(
+        "a run stops by itself at the goal",
+        cv.timer_run_end(run_start, run_start + timedelta(hours=2), 30, run_midnight)
+        == (run_start + timedelta(minutes=30), True),
+    )
+    late_start = datetime(2026, 11, 3, 23, 40, tzinfo=TZ)
+    check(
+        "a run never spills into the next day",
+        cv.timer_run_end(late_start, late_start + timedelta(hours=1), 30, run_midnight) == (run_midnight, True),
+    )
+
     print("\n[5] API")
     workdir = Path(tempfile.mkdtemp(prefix="anyhabit-cultivation-"))
     os.environ["ANYHABIT_DATA_DIR"] = str(workdir / "data")
@@ -3166,6 +3196,139 @@ def main() -> int:
             str(carried_full.get("passport")),
         )
         client.post(f"/cultivation/habits/{slow_out['id']}/archive")
+
+        print("\n[5x] Timers")
+        timed = TestClient(app)
+        timed.post("/auth/register", json={"username": "timed", "email": "timed@example.com", "password": "timed-pass"})
+        timed.patch("/auth/me", json={"timezone": "Europe/Kyiv"})
+        t_today = datetime.now(TZ).date()
+
+        def timed_habit(name: str, unit: str, goal: float, since: date) -> dict:
+            return timed.post(
+                "/cultivation/habits",
+                json={
+                    "kind": "build",
+                    "spec": {"name": name, "unit": unit, "stage": "formation", "start_date": since.isoformat(),
+                             "level": {"min_amount": goal}},
+                    "reason": "timer test",
+                    "effective_from": since.isoformat(),
+                },
+            ).json()
+
+        def set_started(habit_id: int, moment: datetime) -> None:
+            with SessionLocal() as session:
+                row = session.query(db_models.CultivationTimer).filter_by(habit_id=habit_id).one()
+                row.started_at = moment.astimezone(ZoneInfo("UTC"))  # SQLite keeps the wall time as given
+                session.commit()
+
+        def timer_of(habit_id: int) -> dict:
+            return next((t for t in timed.get("/cultivation/timers").json() if t["habit_id"] == habit_id), {})
+
+        def day_of(habit_id: int, day: date) -> dict:
+            days = timed.get(f"/cultivation/habits/{habit_id}/days", params={"start": day.isoformat()}).json()
+            return next((d for d in days if d["date"] == day.isoformat()), {})
+
+        night_habit = timed_habit("Night run", "хв", 30, t_today - timedelta(days=1))
+        timed.post(f"/cultivation/habits/{night_habit['id']}/timer/start")
+        set_started(night_habit["id"], datetime.combine(t_today - timedelta(days=1), time(23, 40), TZ))
+        night_state = timer_of(night_habit["id"])
+        night_day = day_of(night_habit["id"], t_today - timedelta(days=1))
+        check(
+            "a run left going stops at midnight and counts for its own day",
+            night_state.get("running") is False
+            and night_state.get("logged_minutes") == 0
+            and abs(night_day.get("amount", 0) - 20) < 0.01
+            and night_day.get("status") == "fail",
+            f"{night_state} {night_day}",
+        )
+
+        focus = timed_habit("Focus", "хв", 30, t_today)
+        pages = timed_habit("Pages", "pages", 30, t_today)
+        listed = [t["habit_id"] for t in timed.get("/cultivation/timers").json()]
+        check(
+            "only habits counted in time have a timer",
+            focus["id"] in listed
+            and pages["id"] not in listed
+            and timed.post(f"/cultivation/habits/{pages['id']}/timer/start").status_code == 400,
+            str(listed),
+        )
+        first_start = timed.post(f"/cultivation/habits/{focus['id']}/timer/start")
+        check(
+            "a timer starts once",
+            first_start.status_code == 200
+            and first_start.json()["running"] is True
+            and first_start.json()["goal_minutes"] == 30
+            and timed.post(f"/cultivation/habits/{focus['id']}/timer/start").status_code == 409,
+            first_start.text[:200],
+        )
+        check(
+            "another user cannot see the timer",
+            other.get(f"/cultivation/habits/{focus['id']}/timer").status_code == 404,
+        )
+        if time(1, 0) <= datetime.now(TZ).time() <= time(23, 0):
+            set_started(focus["id"], datetime.now(TZ) - timedelta(minutes=10))
+            paused = timed.post(f"/cultivation/habits/{focus['id']}/timer/pause").json()
+            check(
+                "a pause writes the run to the day",
+                paused["running"] is False
+                and 9.9 <= paused["logged_minutes"] <= 10.2
+                and day_of(focus["id"], t_today).get("status") == "fail"
+                and timed.post(f"/cultivation/habits/{focus['id']}/timer/pause").status_code == 409,
+                str(paused),
+            )
+            timed.post(f"/cultivation/habits/{focus['id']}/timer/start")
+            set_started(focus["id"], datetime.now(TZ) - timedelta(minutes=40))
+            finished = timer_of(focus["id"])
+            focus_logs = timed.get(f"/trackers/{focus['tracker']['id']}/logs/").json()
+            check(
+                "the timer stops at the goal and the day is done",
+                finished.get("running") is False
+                and finished.get("logged_minutes") == 30
+                and finished.get("done") is True
+                and day_of(focus["id"], t_today).get("status") == "success"
+                and len(focus_logs) == 1,
+                f"{finished} {focus_logs}",
+            )
+            check(
+                "a done day cannot be started again",
+                timed.post(f"/cultivation/habits/{focus['id']}/timer/start").status_code == 409,
+            )
+            back = timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 12}).json()
+            check(
+                "the slider moved back makes the day not done again",
+                back["logged_minutes"] == 12
+                and back["done"] is False
+                and day_of(focus["id"], t_today).get("status") != "success",
+                str(back),
+            )
+            timed.post(f"/cultivation/habits/{focus['id']}/timer/start")
+            set_started(focus["id"], datetime.now(TZ) - timedelta(minutes=5))
+            moved = timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 25}).json()
+            check(
+                "a running timer goes on from the slider's value",
+                moved["running"] is True and moved["logged_minutes"] == 25 and moved["elapsed_seconds"] < 30,
+                str(moved),
+            )
+            reached = timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 30}).json()
+            check(
+                "the slider at the goal ends the run",
+                reached["running"] is False and reached["done"] is True,
+                str(reached),
+            )
+            cleared = timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 0}).json()
+            check(
+                "the slider at zero leaves no record",
+                cleared["logged_minutes"] == 0
+                and timed.get(f"/trackers/{focus['tracker']['id']}/logs/").json() == []
+                and day_of(focus["id"], t_today).get("status") == "no_data",
+                str(cleared),
+            )
+            timed.post(f"/trackers/{focus['tracker']['id']}/logs/", json={"amount": 5})
+            check(
+                "the slider cannot go below records made by hand",
+                timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 3}).status_code == 409
+                and timed.put(f"/cultivation/habits/{focus['id']}/timer", json={"minutes": 8}).json()["logged_minutes"] == 8,
+            )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 

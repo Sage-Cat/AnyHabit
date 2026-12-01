@@ -470,8 +470,26 @@ try {
     (await page.locator('[data-testid="habit-description"]').innerText()) === 'Закрити ноутбук і робочий чат.'
   );
 
+  const focusHabit = await page.evaluate(async () => {
+    const { date } = await (await fetch('/cultivation/overview', { credentials: 'include' })).json();
+    const created = await fetch('/cultivation/habits', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'build',
+        spec: { name: 'Фокус e2e', unit: 'хв', stage: 'formation', start_date: date, level: { min_amount: 2 } },
+        reason: 'e2e timer',
+        effective_from: date
+      })
+    });
+    if (!created.ok) throw new Error(await created.text());
+    return { id: (await created.json()).id, date };
+  });
+
   await page.evaluate(async (trackerId) => {
     const widgets = [
+      { id: 'e2e-timers', type: 'cultivationTimers', title: 'Таймери', config: {} },
       { id: 'e2e-stats', type: 'cultivationStats', title: 'Загальна статистика', config: {} },
       { id: 'e2e-chart', type: 'cultivationChart', title: 'Графік усіх звичок', config: { days: 30 } },
       { id: 'e2e-heat', type: 'cultivationHeatmap', title: 'Загальна теплова карта', config: {} },
@@ -527,6 +545,43 @@ try {
       .locator('[data-testid="pending-habits"] button, [data-testid="pending-habits-empty"] button')
       .count()) === 0
   );
+  const timerCard = page.locator(`[data-testid="timer"][data-habit-id="${focusHabit.id}"]`);
+  await timerCard.waitFor({ timeout: 10000 });
+  const focusDay = async () =>
+    page.evaluate(async ({ id, date }) => {
+      const days = await (await fetch(`/cultivation/habits/${id}/days`, { credentials: 'include' })).json();
+      return days.find((item) => item.date === date)?.status;
+    }, focusHabit);
+  await timerCard.locator('[data-testid="timer-toggle"]').click();
+  await page.waitForSelector(`[data-testid="timer"][data-habit-id="${focusHabit.id}"][data-running="true"]`);
+  await page.waitForTimeout(1500);
+  check('a started timer counts', (await timerCard.locator('[data-testid="timer-clock"]').innerText()) !== '0:00');
+  await timerCard.locator('[data-testid="timer-toggle"]').click();
+  await page.waitForSelector(`[data-testid="timer"][data-habit-id="${focusHabit.id}"][data-running="false"]`);
+  const pausedTimer = await page.evaluate(async (id) => {
+    const timers = await (await fetch('/cultivation/timers', { credentials: 'include' })).json();
+    return timers.find((item) => item.habit_id === id);
+  }, focusHabit.id);
+  check(
+    'a pause writes the run',
+    pausedTimer?.logged_minutes > 0 && !pausedTimer?.running,
+    JSON.stringify(pausedTimer)
+  );
+  const timerSlider = timerCard.locator('[data-testid="timer-slider"]');
+  await timerSlider.focus();
+  const timerPut = () =>
+    page.waitForResponse((response) => response.url().includes('/timer') && response.request().method() === 'PUT');
+  await Promise.all([timerPut(), timerSlider.press('End')]);
+  check('the slider at the goal makes the day done', (await focusDay()) === 'success');
+  await page.waitForFunction(
+    (id) =>
+      document.querySelector(`[data-testid="timer"][data-habit-id="${id}"] [data-testid="timer-status"]`)
+        ?.textContent === 'Виконано',
+    focusHabit.id
+  );
+  await Promise.all([timerPut(), timerSlider.press('Home')]);
+  check('the slider moved back makes the day not done', (await focusDay()) === 'no_data');
+
   const homeWidth = (await page.locator('[data-testid="home-content"]').boundingBox()).width;
   check('home content is capped on a wide screen', homeWidth <= 1536, String(homeWidth));
 

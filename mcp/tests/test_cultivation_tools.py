@@ -21,6 +21,10 @@ def server(monkeypatch: pytest.MonkeyPatch):
             calls.append(("POST", path, kwargs))
             return {}
 
+        def put(self, path, **kwargs):
+            calls.append(("PUT", path, kwargs))
+            return {}
+
     monkeypatch.setattr(module, "api", StubApi())
     module.calls = calls
     return module
@@ -129,3 +133,16 @@ def test_habit_archive_is_forwarded(server):
     assert server.calls[-1][:2] == ("POST", "/cultivation/habits/4/archive")
     server.unarchive_cultivated_habit(4)
     assert server.calls[-1][:2] == ("POST", "/cultivation/habits/4/unarchive")
+
+
+def test_timer_tools_reach_the_habit_timer(server):
+    server.get_habit_timers()
+    server.start_habit_timer(5)
+    server.pause_habit_timer(5)
+    server.set_habit_timer_total(5, 42.5)
+    assert server.calls == [
+        ("GET", "/cultivation/timers", {}),
+        ("POST", "/cultivation/habits/5/timer/start", {}),
+        ("POST", "/cultivation/habits/5/timer/pause", {}),
+        ("PUT", "/cultivation/habits/5/timer", {"json_body": {"minutes": 42.5}}),
+    ]
