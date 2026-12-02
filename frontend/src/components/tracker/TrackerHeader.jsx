@@ -35,7 +35,8 @@ function TrackerHeader({
   archiveTracker,
   unarchiveTracker,
   openTrackerModal,
-  deleteTracker
+  deleteTracker,
+  isHabit = false
 }) {
   const navigate = useNavigate();
   const isArchived = Boolean(selectedTracker.archived_at);
@@ -128,8 +129,9 @@ function TrackerHeader({
             </p>
 
             {/* After a relapse the two dates diverge; showing both makes the
-                reset legible instead of looking like lost history. */}
-            {hasRestarted && (
+                reset legible instead of looking like lost history. A habit
+                is judged by its stages instead of a streak. */}
+            {hasRestarted && !isHabit && (
               <p className="flex items-center gap-2 text-sm text-gray-500">
                 <Clock size={14} className="shrink-0" />
                 Поточна серія з {formatDateTime(effectiveStartDate)}

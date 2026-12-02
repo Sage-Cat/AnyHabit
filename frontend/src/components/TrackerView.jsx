@@ -50,8 +50,8 @@ function TrackerView() {
 
   if (!selectedTracker) return null;
   // A cultivated habit is judged by its stages and levels, so the tracker's streaks and history are left out.
-  const isHabit = Boolean(trackerHabit) || hasDayStates(buildHeatmap);
   const ownHabit = trackerHabit?.tracker?.id === selectedTracker.id ? trackerHabit : null;
+  const isHabit = Boolean(ownHabit) || hasDayStates(buildHeatmap);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -74,6 +74,7 @@ function TrackerView() {
           unarchiveTracker={handleUnarchiveTracker}
           openTrackerModal={openTrackerModal}
           deleteTracker={handleDeleteTracker}
+          isHabit={isHabit}
         />
 
         <TrackerHabitCard habit={trackerHabit} trackerDescription={selectedTracker.description} />
