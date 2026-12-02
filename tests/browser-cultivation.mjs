@@ -1403,6 +1403,23 @@ try {
   check('the scheme marks the current rank', hereIndex === rank.index, `${hereIndex} vs ${rank.index}`);
   const schemeName = (await scheme.locator('[data-testid="scheme-rank-name"]').innerText()).trim();
   check('the scheme names the current rank', schemeName === rank.name, schemeName);
+  const starsOnText = await scheme.evaluate((element) => {
+    const lines = [...element.querySelectorAll('.cs-head h2, .cs-head p, .cs-tower p, .cs-realm span')].flatMap(
+      (line) => {
+        const range = document.createRange();
+        range.selectNodeContents(line);
+        return [...range.getClientRects()];
+      }
+    );
+    return [...element.querySelectorAll('.cs-star')].filter((star) => {
+      if (getComputedStyle(star).visibility === 'hidden') return false;
+      const box = star.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      return lines.some((line) => x > line.left && x < line.right && y > line.top && y < line.bottom);
+    }).length;
+  });
+  check('no star shows through the scheme text', starsOnText === 0, String(starsOnText));
   if (rank.next) {
     const schemeBreak = await scheme.locator('[data-testid="scheme-breakthrough"]').innerText();
     const schemePercent = await scheme.locator('[data-testid="scheme-breakthrough-percent"]').innerText();
