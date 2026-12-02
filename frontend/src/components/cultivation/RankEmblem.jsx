@@ -1,10 +1,6 @@
-// Rank emblems: game-icons.net shapes (CC BY 3.0, see assets/ranks/CREDITS.md)
-// drawn as a white mask on a gradient tile, one per step of the default ladder.
-// A longer custom ladder reuses the last emblem.
-const ICONS = import.meta.glob('../../assets/ranks/*.svg', { eager: true, query: '?url', import: 'default' });
-const ICON_URLS = Object.keys(ICONS)
-  .sort()
-  .map((path) => ICONS[path]);
+import { emblemIndex, rankEmblemUrl } from './rankEmblems';
+
+// Rank emblems drawn as a white mask on a gradient tile (shapes and credits in rankEmblems.js).
 
 const TONES = [
   'from-stone-300 to-stone-500',
@@ -31,8 +27,8 @@ const SIZES = {
 };
 
 function RankEmblem({ index, size = 'md', label, className = '' }) {
-  const safeIndex = Math.min(Math.max(Number(index) || 0, 0), ICON_URLS.length - 1);
-  const url = ICON_URLS[safeIndex];
+  const safeIndex = emblemIndex(index);
+  const url = rankEmblemUrl(safeIndex);
   const tone = TONES[Math.min(safeIndex, TONES.length - 1)];
   const mask = `url("${url}") center / contain no-repeat`;
   return (

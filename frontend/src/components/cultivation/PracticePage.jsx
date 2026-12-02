@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppState } from '../../state/appState';
 import CultivationProgress from './CultivationProgress';
+import CultivationScheme from './CultivationScheme';
 import NewHabitModal from './NewHabitModal';
 import RankCard from './RankCard';
 import { DayStatusPill, LevelBadge, PausedBadge, StageBadge } from './common';
@@ -107,6 +108,8 @@ function PracticePage() {
                   })}
                 </section>
               )}
+
+              <CultivationScheme rank={overview.rank} />
 
               <RankCard rank={overview.rank} />
 

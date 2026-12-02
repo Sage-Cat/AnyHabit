@@ -498,3 +498,358 @@ body {
 .state-map .sm-key.is-manual {
   border-top-style: dashed;
 }
+
+/* The cultivation scheme: a night sky of its own, the same in both themes. */
+.cult-scheme {
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: 1rem;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 1.25rem 1rem 1.5rem;
+  background: linear-gradient(180deg, #04050c 0%, #0a1024 42%, #0f1d36 78%, #132a40 100%);
+  color: #e2e8f0;
+  box-shadow: 0 10px 30px rgba(2, 6, 23, 0.25);
+}
+
+.cult-scheme .cs-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cult-scheme .cs-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  max-width: 46rem;
+  margin: 0 auto 1rem;
+}
+
+.cult-scheme .cs-kicker {
+  font-size: 0.68rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  opacity: 0.85;
+}
+
+.cult-scheme .cs-title {
+  margin-top: 0.15rem;
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #fef3c7;
+  text-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+}
+
+.cult-scheme .cs-sub,
+.cult-scheme .cs-break-label {
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+.cult-scheme .cs-break {
+  text-align: right;
+}
+
+.cult-scheme .cs-break-value {
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+  font-size: 2.1rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #fde68a;
+  text-shadow: 0 0 16px rgba(251, 191, 36, 0.45);
+}
+
+.cult-scheme .cs-tower {
+  position: relative;
+  z-index: 1;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.cult-scheme .cs-tier {
+  display: grid;
+  grid-template-columns: 9.5rem 7.5rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+  align-items: center;
+}
+
+.cult-scheme .cs-tower.no-realms .cs-tier {
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+}
+
+.cult-scheme .cs-realm {
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.55rem 0.65rem 0 0;
+  border-right: 2px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  font-size: 0.66rem;
+  letter-spacing: 0.16em;
+  text-align: right;
+  text-transform: uppercase;
+  color: var(--tone);
+}
+
+.cult-scheme .cs-realm.is-top {
+  margin-top: 5px;
+  border-top-right-radius: 8px;
+}
+
+.cult-scheme .cs-realm.is-bottom {
+  margin-bottom: 5px;
+  border-bottom-right-radius: 8px;
+}
+
+/* A tier's drawing fills its row: a row taller than the drawing carries the light on. */
+.cult-scheme .cs-art {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  width: 7.5rem;
+}
+
+.cult-scheme .cs-art-body {
+  position: relative;
+  flex: none;
+}
+
+.cult-scheme .cs-fill {
+  flex: 1 1 0;
+  align-self: center;
+  width: 2.5px;
+}
+
+.cult-scheme .cs-fill.is-lit,
+.cult-scheme .cs-fill.is-rise {
+  background: #fef3c7;
+  box-shadow: 0 0 0 3.75px rgba(251, 191, 36, 0.22);
+}
+
+.cult-scheme .cs-fill.is-rise {
+  background: #fbbf24;
+}
+
+.cult-scheme .cs-fill.is-dim {
+  width: 1.5px;
+  background: repeating-linear-gradient(to bottom, rgba(203, 213, 225, 0.3) 0 2px, transparent 2px 7px);
+}
+
+.cult-scheme .cs-art svg {
+  display: block;
+  overflow: visible;
+}
+
+.cult-scheme .cs-tier.is-future .cs-art {
+  opacity: 0.42;
+}
+
+.cult-scheme .cs-tier.is-lost .cs-art {
+  opacity: 0.6;
+}
+
+.cult-scheme .cs-platform {
+  stroke: var(--glow);
+  stroke-opacity: 0.55;
+  stroke-width: 0.8;
+}
+
+.cult-scheme .cs-platform.is-lost {
+  stroke-dasharray: 3 3;
+}
+
+.cult-scheme .cs-beam-core {
+  stroke-linecap: round;
+}
+
+.cult-scheme .cs-beam.is-lit .cs-beam-core {
+  stroke: #fef3c7;
+  stroke-width: 2.5;
+}
+
+.cult-scheme .cs-beam.is-rise .cs-beam-core {
+  stroke: #fbbf24;
+  stroke-width: 2.5;
+}
+
+.cult-scheme .cs-beam-glow {
+  stroke: #fbbf24;
+  stroke-width: 10;
+  stroke-opacity: 0.22;
+  stroke-linecap: round;
+}
+
+.cult-scheme .cs-beam.is-dim .cs-beam-core {
+  stroke: rgba(203, 213, 225, 0.3);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
+}
+
+.cult-scheme .cs-ring-track {
+  fill: none;
+  stroke: rgba(203, 213, 225, 0.22);
+  stroke-width: 2.5;
+}
+
+.cult-scheme .cs-ring {
+  fill: none;
+  stroke: #fbbf24;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.8));
+}
+
+.cult-scheme .cs-figure {
+  fill: #080d1c;
+  fill-rule: evenodd;
+  stroke: var(--glow);
+  stroke-width: 0.7;
+  stroke-opacity: 0.85;
+}
+
+.cult-scheme .cs-emblem {
+  position: absolute;
+  background-color: var(--glow);
+  filter: drop-shadow(0 0 5px var(--tone));
+}
+
+.cult-scheme .cs-text {
+  min-width: 0;
+  padding: 0.2rem 0;
+}
+
+.cult-scheme .cs-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #e2e8f0;
+}
+
+.cult-scheme .cs-tier.is-current .cs-name {
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-size: 1.2rem;
+  color: #fef3c7;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.4);
+}
+
+.cult-scheme .cs-tier.is-future .cs-name,
+.cult-scheme .cs-tier.is-lost .cs-name {
+  color: #94a3b8;
+}
+
+.cult-scheme .cs-tier.is-compact .cs-name {
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.cult-scheme .cs-note {
+  margin-top: 0.1rem;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: #94a3b8;
+}
+
+.cult-scheme .cs-tier.is-next .cs-note {
+  color: #fde68a;
+}
+
+.cult-scheme .cs-here {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.14);
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
+  color: #fcd34d;
+  text-shadow: none;
+}
+
+.cult-scheme .cs-realm-caption {
+  display: none;
+  font-size: 0.6rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--tone);
+}
+
+/* The card's own width decides, not the window's: beside the sidebar a tablet's card is a phone's. */
+@container (max-width: 36rem) {
+  .cult-scheme .cs-tier,
+  .cult-scheme .cs-tower.no-realms .cs-tier {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    column-gap: 0.4rem;
+  }
+
+  .cult-scheme .cs-realm {
+    display: none;
+  }
+
+  .cult-scheme .cs-realm-caption {
+    display: block;
+  }
+
+  .cult-scheme .cs-title {
+    font-size: 1.45rem;
+  }
+
+  .cult-scheme .cs-break {
+    text-align: left;
+  }
+}
+
+@keyframes cs-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes cs-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.cult-scheme .cs-aura {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cs-breathe 4.8s ease-in-out infinite;
+}
+
+.cult-scheme .cs-star.is-twinkle {
+  animation: cs-twinkle 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cult-scheme .cs-aura,
+  .cult-scheme .cs-star.is-twinkle {
+    animation: none;
+  }
+}
