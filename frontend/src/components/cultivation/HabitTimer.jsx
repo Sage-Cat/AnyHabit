@@ -20,6 +20,8 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal }) {
   const max = goal === null ? 0 : Math.ceil(goal);
   const shown = draft === null ? total : Math.min(draft, goal);
   const done = draft === null && timer.done;
+  // The share of the goal already spent, whole percents, never above 100.
+  const percent = goal ? Math.min(100, Math.floor((shown / goal) * 100 + 1e-9)) : null;
 
   const clearDraft = () => {
     pendingMinutes.current = null;
@@ -41,60 +43,66 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal }) {
       data-habit-id={timer.habit_id}
       data-running={timer.running ? 'true' : 'false'}
     >
-      <div className="max-w-2xl space-y-3">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-sm font-semibold text-stone-800">Таймер</h2>
-          {goal !== null && <p className="text-xs text-gray-500">ціль {clockText(goal)}</p>}
-        </div>
-        <div className="flex items-center justify-between gap-3">
+      {/* One full-width line: clock, then the day's share of the goal on the slider, then the button. */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="shrink-0">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Таймер</h2>
           <p className="font-mono text-3xl font-bold tabular-nums text-stone-900 sm:text-4xl" data-testid="timer-clock">
             {clockText(shown)}
           </p>
-          <button
-            type="button"
-            onClick={onToggle}
-            disabled={busy || draft !== null || done}
-            className={`${BUTTON_PRIMARY} inline-flex shrink-0 items-center gap-2`}
-            data-testid="timer-toggle"
-          >
-            {timer.running ? <Pause size={16} /> : done ? <Check size={16} /> : <Play size={16} />}
-            {timer.running ? 'Призупинити' : done ? 'Виконано' : 'Запустити'}
-          </button>
         </div>
         {goal !== null && (
-          <input
-            type="range"
-            min={0}
-            max={max}
-            step={1}
-            value={shown >= goal ? max : Math.floor(shown)}
-            onChange={(event) => {
-              pendingMinutes.current = event.currentTarget.valueAsNumber;
-              setDraft(pendingMinutes.current);
-            }}
-            onPointerDown={(event) => {
-              if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerUp={commit}
-            onPointerCancel={clearDraft}
-            onKeyUp={commit}
-            onBlur={commit}
-            disabled={busy}
-            className="w-full cursor-pointer accent-emerald-600"
-            aria-label="Хвилин за сьогодні"
-            data-testid="timer-slider"
-          />
+          <div className="min-w-[12rem] flex-1">
+            <div className="mb-1 flex items-baseline justify-between gap-3">
+              <span className="text-lg font-bold tabular-nums text-stone-900" data-testid="timer-percent">
+                {percent}%
+              </span>
+              <span className="text-xs text-gray-500">ціль {clockText(goal)}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={max}
+              step={1}
+              value={shown >= goal ? max : Math.floor(shown)}
+              onChange={(event) => {
+                pendingMinutes.current = event.currentTarget.valueAsNumber;
+                setDraft(pendingMinutes.current);
+              }}
+              onPointerDown={(event) => {
+                if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerUp={commit}
+              onPointerCancel={clearDraft}
+              onKeyUp={commit}
+              onBlur={commit}
+              disabled={busy}
+              className="w-full cursor-pointer accent-emerald-600"
+              aria-label="Хвилин за сьогодні"
+              data-testid="timer-slider"
+            />
+          </div>
         )}
-        <p className="text-xs text-gray-500" data-testid="timer-status">
-          {done
-            ? 'Виконано'
-            : goal !== null
-              ? `залишилось ${clockText(goal - shown)}${timer.running ? '' : ' · пауза'}`
-              : timer.running
-                ? 'іде'
-                : 'пауза'}
-        </p>
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={busy || draft !== null || done}
+          className={`${BUTTON_PRIMARY} inline-flex shrink-0 items-center gap-2`}
+          data-testid="timer-toggle"
+        >
+          {timer.running ? <Pause size={16} /> : done ? <Check size={16} /> : <Play size={16} />}
+          {timer.running ? 'Призупинити' : done ? 'Виконано' : 'Запустити'}
+        </button>
       </div>
+      <p className="mt-2 text-xs text-gray-500" data-testid="timer-status">
+        {done
+          ? 'Виконано'
+          : goal !== null
+            ? `залишилось ${clockText(goal - shown)}${timer.running ? '' : ' · пауза'}`
+            : timer.running
+              ? 'іде'
+              : 'пауза'}
+      </p>
     </section>
   );
 }
