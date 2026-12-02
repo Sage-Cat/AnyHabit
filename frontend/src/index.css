@@ -742,6 +742,19 @@ body {
   stroke-opacity: 0.85;
 }
 
+/* An emblem's medallion: the light runs behind it, the emblem stays whole. */
+.cult-scheme .cs-medal {
+  fill: #0b1528;
+  fill-opacity: 0.92;
+  stroke: var(--tone);
+  stroke-opacity: 0.35;
+  stroke-width: 1;
+}
+
+.cult-scheme .cs-tier.is-passed .cs-medal {
+  stroke-opacity: 0.6;
+}
+
 .cult-scheme .cs-emblem {
   position: absolute;
   background-color: var(--glow);

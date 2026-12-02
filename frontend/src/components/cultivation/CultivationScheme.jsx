@@ -28,12 +28,13 @@ const TONES = {
 };
 const TONE_ORDER = ['mortal', 'adept', 'mage', 'star', 'law', 'eternity', 'way'];
 
-// One tier of the tower: its height, the platform's top and radii, the emblem above it.
+// One tier of the tower: its height, the platform's top and radii, the emblem above it,
+// the space between them and the rim of the emblem's medallion.
 const ART_WIDTH = 120;
 const GEOMETRY = {
-  full: { height: 58, top: 42, rx: 44, ry: 7, emblem: 24 },
-  compact: { height: 30, top: 20, rx: 28, ry: 4.5, emblem: 13 },
-  current: { height: 96, top: 76, rx: 50, ry: 8, emblem: 0 }
+  full: { height: 58, top: 42, rx: 44, ry: 7, emblem: 24, gap: 5, rim: 4 },
+  compact: { height: 30, top: 20, rx: 28, ry: 4.5, emblem: 13, gap: 2.5, rim: 2.5 },
+  current: { height: 96, top: 76, rx: 50, ry: 8, emblem: 0, gap: 0, rim: 0 }
 };
 
 /** Each rank's realm: the default ladder's seven, or one plain tier per rank of a custom ladder. */
@@ -172,16 +173,18 @@ function beamOf(state, index, top, height, rise, last) {
 
 /**
  * A tier's drawing: the platform, its emblem or the seated figure, the light through it.
+ * The emblem sits on a dark medallion, so the light passes behind it rather than across.
  * A row taller than the drawing, its text wrapped, carries the light on above and below.
  */
 function TierArt({ index, state, tone, geometry, rise, last, percent }) {
   const id = useSvgId();
   const cx = ART_WIDTH / 2;
-  const { height, top, rx, ry, emblem } = geometry;
+  const { height, top, rx, ry, emblem, gap, rim } = geometry;
   const lit = state === 'current' || state === 'passed';
   const ring = state === 'next' && percent != null ? emblem / 2 + 6 : 0;
   const ringLength = 2 * Math.PI * ring;
-  const emblemTop = top - ry - emblem - 5;
+  const emblemTop = top - ry - emblem - gap;
+  const emblemMid = emblemTop + emblem / 2;
   const beam = beamOf(state, index, top, height, rise, last);
   const fill = (part) => `cs-fill${part ? ` is-${part.kind}` : ''}`;
   return (
@@ -224,13 +227,14 @@ function TierArt({ index, state, tone, geometry, rise, last, percent }) {
             className={`cs-platform${state === 'lost' ? ' is-lost' : ''}`}
           />
           {state === 'current' && <Figure cx={cx} base={top} aura={`${id}-aura`} />}
+          {emblem > 0 && <circle cx={cx} cy={emblemMid} r={emblem / 2 + rim} className="cs-medal" />}
           {ring > 0 && (
-            <g transform={`rotate(-90 ${cx} ${emblemTop + emblem / 2})`}>
-              <circle cx={cx} cy={emblemTop + emblem / 2} r={ring} className="cs-ring-track" />
+            <g transform={`rotate(-90 ${cx} ${emblemMid})`}>
+              <circle cx={cx} cy={emblemMid} r={ring} className="cs-ring-track" />
               {percent > 0 && (
                 <circle
                   cx={cx}
-                  cy={emblemTop + emblem / 2}
+                  cy={emblemMid}
                   r={ring}
                   className="cs-ring"
                   strokeDasharray={`${(ringLength * percent) / 100} ${ringLength}`}
