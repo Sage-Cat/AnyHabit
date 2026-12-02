@@ -1383,6 +1383,95 @@ try {
   await plannedGroup.getByRole('button', { name: plannedName }).waitFor({ timeout: 10000 });
   check('a planned habit is in its own group', (await plannedGroup.innerText()).toLowerCase().includes('заплановані'));
 
+  console.log('\n[16] Cultivation scheme');
+  await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
+  const scheme = page.locator('[data-testid="cultivation-scheme"]');
+  await scheme.waitFor({ timeout: 10000 });
+  const { rank } = await page.evaluate(async () =>
+    (await fetch('/cultivation/overview', { credentials: 'include' })).json()
+  );
+  const tiers = scheme.locator('[data-testid="scheme-tier"]');
+  const tierIndexes = await tiers.evaluateAll((items) => items.map((item) => Number(item.dataset.index)));
+  check('the scheme draws a tier for every rank', tierIndexes.length === rank.ladder.length, tierIndexes.join(','));
+  check(
+    'the scheme runs from the top rank down to the first',
+    tierIndexes[0] === rank.ladder.length - 1 && tierIndexes.at(-1) === 0,
+    tierIndexes.join(',')
+  );
+  const hereTier = scheme.locator('[data-testid="scheme-tier"][aria-current="step"]');
+  const hereIndex = (await hereTier.count()) === 1 ? Number(await hereTier.getAttribute('data-index')) : null;
+  check('the scheme marks the current rank', hereIndex === rank.index, `${hereIndex} vs ${rank.index}`);
+  const schemeName = (await scheme.locator('[data-testid="scheme-rank-name"]').innerText()).trim();
+  check('the scheme names the current rank', schemeName === rank.name, schemeName);
+  if (rank.next) {
+    const schemeBreak = await scheme.locator('[data-testid="scheme-breakthrough"]').innerText();
+    const schemePercent = await scheme.locator('[data-testid="scheme-breakthrough-percent"]').innerText();
+    check(
+      'the scheme shows Прорив to the next rank',
+      schemePercent.trim() === `${rank.next.breakthrough}%` && schemeBreak.includes(rank.next.name),
+      schemeBreak
+    );
+    check(
+      "the next rank's tier is marked",
+      (await scheme
+        .locator(`[data-testid="scheme-tier"][data-index="${rank.next.index}"]`)
+        .getAttribute('data-state')) === 'next'
+    );
+  }
+
+  // A fall from a higher rank is stubbed: the tiers between the current rank and the peak are lost, not
+  // passed, and a rank is dated by the climb to it, the current one by the fall.
+  await page.route('**/cultivation/overview', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const { ladder } = body.rank;
+    body.rank = {
+      ...body.rank,
+      index: 2,
+      name: ladder[2].name,
+      peak_index: 4,
+      peak_name: ladder[4].name,
+      next: { ...ladder[3], progress: [], breakthrough: 40 },
+      history: [
+        { date: '2026-01-05', from: 0, to: 1 },
+        { date: '2026-01-10', from: 1, to: 4 },
+        { date: '2026-01-20', from: 4, to: 2 }
+      ]
+    };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
+  await scheme.waitFor({ timeout: 10000 });
+  const fallStates = await tiers.evaluateAll((items) => items.map((item) => item.dataset.state).reverse());
+  check(
+    'a fall marks the passed, current, next, lost and future tiers',
+    fallStates.slice(0, 6).join(',') === 'passed,passed,current,next,lost,future',
+    fallStates.join(',')
+  );
+  check(
+    'the scheme names the highest rank reached',
+    (await scheme.innerText()).includes(`найвищий: ${rank.ladder[4].name}`)
+  );
+  check(
+    'the stubbed Прорив is shown',
+    (await scheme.locator('[data-testid="scheme-breakthrough-percent"]').innerText()).trim() === '40%'
+  );
+  const tierText = (index) => scheme.locator(`[data-testid="scheme-tier"][data-index="${index}"]`).innerText();
+  check(
+    'a passed rank is dated by the climb to it',
+    (await tierText(1)).includes('досягнуто 5 січ.'),
+    await tierText(1)
+  );
+  check(
+    'the first rank, never climbed to, is only passed',
+    (await tierText(0)).includes('пройдено'),
+    await tierText(0)
+  );
+  check('the current rank is dated by the fall to it', (await tierText(2)).includes('з 20 січ.'), await tierText(2));
+  check('a lost rank is dated by the climb to it', (await tierText(4)).includes('досягали 10 січ.'), await tierText(4));
+  check('the next rank, reached before, says so', (await tierText(3)).includes('уже досягали'), await tierText(3));
+  await page.unroute('**/cultivation/overview');
+
   check('no console errors', consoleErrors.length === 0, consoleErrors.join(' | '));
 } catch (error) {
   failures.push(`Unhandled: ${error.message}`);
