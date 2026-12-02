@@ -97,6 +97,7 @@ function TrackerView() {
             habitMarks={trackerHabit?.recent_marks}
             habitLevel={trackerHabit?.level}
             habitTolerance={trackerHabit?.tolerance}
+            habitWeekdays={trackerHabit?.weekdays}
             deleteLog={handleDeleteLog}
             updateLog={updateLog}
           />

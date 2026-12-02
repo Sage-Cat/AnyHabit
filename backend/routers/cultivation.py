@@ -582,6 +582,8 @@ def _compact(analysis: dict) -> dict:
     # The current thresholds, for the charts that draw them against the days.
     out["level"] = analysis["passport"].get("level") or {}
     out["tolerance"] = analysis["passport"].get("tolerance") or {}
+    # The days a record is expected: one a week makes a weekly habit.
+    out["weekdays"] = analysis["passport"].get("weekdays") or None
     out["days"] = analysis["days"][-14:]
     return out
 

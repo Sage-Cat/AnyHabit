@@ -67,6 +67,30 @@ function MarkLabel({ status }) {
   return <span>{DAY_STATUS_LABELS[status] || status}</span>;
 }
 
+const isoWeekday = (date) => {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).getDay() || 7;
+};
+
+const shortDate = (date) => date.slice(8, 10) + '.' + date.slice(5, 7);
+
+/** One cell per week: the expected day's cell; the current week shows as upcoming until that day comes. */
+function weeklyColumns(columns, weekday) {
+  const weeks = (columns || []).map((week) => week.filter((cell) => !cell.isFiller)).filter((days) => days.length);
+  return weeks
+    .map((days, index) => {
+      const cell = days.find((item) => isoWeekday(item.date) === weekday);
+      if (cell) return [{ ...cell, weekStart: days[0].date }];
+      // The first week may start after its day: that week is outside the map.
+      return index === weeks.length - 1
+        ? [{ date: `${days[0].date}-week`, weekStart: days[0].date, upcoming: true }]
+        : null;
+    })
+    .filter(Boolean);
+}
+
+const weekTitle = (cell) => `Тиждень з ${shortDate(cell.weekStart)}`;
+
 function TrackerCharts({
   selectedTracker,
   historicalChartData,
@@ -77,6 +101,7 @@ function TrackerCharts({
   habitMarks,
   habitLevel,
   habitTolerance,
+  habitWeekdays,
   deleteLog,
   updateLog
 }) {
@@ -111,6 +136,12 @@ function TrackerCharts({
     return [...logs, ...marks].sort((a, b) => b.time - a.time).slice(0, RECENT_LOGS);
   }, [habitLogs, habitMarks]);
   const habitStates = hasDayStates(buildHeatmap);
+  // A habit expected on one weekday is weekly: its map has one cell a week, that day's state.
+  const weeklyDay = habitStates && habitWeekdays?.length === 1 ? habitWeekdays[0] : null;
+  const heatmapColumns = useMemo(
+    () => (weeklyDay ? weeklyColumns(buildHeatmap.columns, weeklyDay) : buildHeatmap?.columns),
+    [buildHeatmap, weeklyDay]
+  );
   // A cultivated habit compares its days with the goal instead of totalling weekdays;
   // the chart waits for the habit, whose kind decides what a bar measures.
   const showsHabitDays = habitStates && Boolean(habitKind);
@@ -195,19 +226,26 @@ function TrackerCharts({
             <h2 className="text-sm font-semibold text-stone-700">
               {habitStates ? 'Теплова карта успіхів і порушень' : 'Теплова карта регулярності'}
             </h2>
-            <p className="text-xs text-gray-400">Останні 24 тижні</p>
+            <p className="text-xs text-gray-400">Останні 24 тижні{weeklyDay ? ' · по тижню' : ''}</p>
           </div>
 
           <HeatmapGrid
-            columns={buildHeatmap.columns}
+            columns={heatmapColumns}
             testId="tracker-heatmap"
+            maxCell={weeklyDay ? 40 : undefined}
             cellView={(cell) => {
+              if (cell.upcoming) {
+                return { className: 'bg-stone-100', title: `${weekTitle(cell)}: ще попереду`, state: 'upcoming' };
+              }
               if (habitStates) {
                 const amount =
                   selectedTracker.type === 'build' && cell.amount > 0
                     ? `${formatNumber(cell.amount)} ${selectedTracker.unit}`
                     : '';
-                return dayStateCell(cell, amount, habitKind);
+                const view = dayStateCell(cell, amount, habitKind);
+                return weeklyDay
+                  ? { ...view, title: view.title.replace(/^[^—:]+?(\s*[—:])/, (_, sep) => `${weekTitle(cell)}${sep}`) }
+                  : view;
               }
               const intensity = buildHeatmap.maxAmount > 0 ? cell.amount / buildHeatmap.maxAmount : 0;
               return {
@@ -222,7 +260,7 @@ function TrackerCharts({
           />
 
           {habitStates ? (
-            <DayStateLegend columns={buildHeatmap.columns} className="mt-4" />
+            <DayStateLegend columns={heatmapColumns} className="mt-4" />
           ) : (
             <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
               <span>Менше</span>
