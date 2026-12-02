@@ -604,7 +604,9 @@ def get_cultivated_habit(habit_id: int, history_days: int = 90) -> dict[str, Any
 
 @mcp.tool()
 def get_habit_days(habit_id: int, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
-    """Day-by-day states (success, minimum, fail, exception, no_data, unrated, invalid).
+    """Day-by-day states (success, minimum, fail, exception, open, no_data, unrated, invalid).
+
+    open: today of a habit counted in time, below its goal; it is judged once the day is over.
 
     Dates are YYYY-MM-DD in the user's timezone. A yes/no habit with an evening
     done_by counts a log made after midnight (before 06:00) for the evening

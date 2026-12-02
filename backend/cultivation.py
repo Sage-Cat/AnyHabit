@@ -34,12 +34,13 @@ STAGE_LABELS = {
     "stabilization": "Стабілізація",
     "integrated": "Інтегрована",
 }
-DAY_STATUSES = ("success", "minimum", "fail", "exception", "no_data", "unrated", "invalid")
+DAY_STATUSES = ("success", "minimum", "fail", "exception", "open", "no_data", "unrated", "invalid")
 DAY_STATUS_LABELS = {
     "success": "Успіх",
     "minimum": "Мінімум",
     "fail": "Порушення",
     "exception": "Виняток",
+    "open": "Триває",
     "no_data": "Немає даних",
     "unrated": "Без критерію",
     "invalid": "Перевірити запис",
@@ -786,6 +787,7 @@ def classify(
     degraded: bool,
     today: date,
     tracked: bool = True,
+    unit: str = "",
 ) -> Day:
     obs = obs or Observation()
     result = Day(day, "no_data", degraded=degraded, amount=obs.amount, events=obs.events)
@@ -856,6 +858,8 @@ def classify(
         result.warning = tolerance_warning(kind, obs, night, spec)
     elif spec.get("minimum") and level_defined(kind, spec.get("minimum")) and _meets(kind, obs, spec["minimum"], night):
         result.status = "minimum"
+    elif kind == "build" and day >= today and minutes_per_unit(unit) is not None:
+        result.status = "open"  # a timer adds up until the day ends: below the goal is not a failure yet
     else:
         result.status = "fail"
     return result
@@ -878,11 +882,13 @@ def build_days(
     until: date,
     today: date | None = None,
     tracked: bool = True,
+    unit: str = "",
 ) -> list[Day]:
     """Day states up to ``until``; ``today`` (default ``until``) is the still-open day.
 
     ``tracked`` is False when no tracker feeds the habit: then nothing can be
-    inferred, not even the abstinence of a quit habit.
+    inferred, not even the abstinence of a quit habit. ``unit`` is the
+    tracker's: a habit counted in time is judged below its goal only once the day is over.
     """
     today = today or until
     starts = [
@@ -904,6 +910,7 @@ def build_days(
                 mode_on(modes, current) is not None,
                 today,
                 tracked,
+                unit,
             )
         )
         current += timedelta(days=1)
@@ -1807,7 +1814,7 @@ def staged_versions(
             status = today_status = days[index].status
             if status == "success":
                 streak += 1
-            elif status != "no_data" or current < today:
+            elif status not in ("no_data", "open") or current < today:
                 streak = 0  # only today may still be open
         if source is None:
             current += timedelta(days=1)

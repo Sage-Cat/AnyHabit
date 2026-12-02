@@ -1,6 +1,6 @@
 import { DAY_STATUS_LABELS, DAY_STATUS_STYLES, WARNING_LABEL, WARNING_STYLE } from './helpers';
 
-const ORDER = ['success', 'warning', 'minimum', 'fail', 'exception', 'no_data', 'unrated', 'invalid'];
+const ORDER = ['success', 'warning', 'minimum', 'fail', 'exception', 'open', 'no_data', 'unrated', 'invalid'];
 
 /** Legend of the day states on a habit's heatmap; success and failure always, so the scale reads. */
 function DayStateLegend({ columns, className = '' }) {

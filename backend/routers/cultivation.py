@@ -375,6 +375,7 @@ def _load(db: Session, user: models.User, habit: models.CultivatedHabit) -> dict
         modes,
         today,
         tracked=tracker is not None,
+        unit=tracker["unit"] if tracker else "",
     )
     attempts: dict[date, cv.AttemptDay] = {}
     level_log: list[dict] = []
@@ -896,6 +897,7 @@ def habit_days(
     habit = _get_habit(db, current_user, habit_id)
     today = _today(current_user)
     versions = _versions(db, habit)
+    tracker = _tracker_info(db, habit)
     days = cv.build_days(
         habit.kind,
         versions,
@@ -904,7 +906,8 @@ def habit_days(
         _modes(db, habit),
         min(end or today, today),
         today=today,
-        tracked=_tracker_info(db, habit) is not None,
+        tracked=tracker is not None,
+        unit=tracker["unit"] if tracker else "",
     )
     return [d.as_dict() for d in days if (start is None or d.date >= start)]
 
@@ -978,6 +981,7 @@ def tracker_day_states(
     habit = _tracker_habit(db, user, tracker_id)
     if habit is None:
         return None
+    tracker = _tracker_info(db, habit)
     try:
         days = cv.build_days(
             habit.kind,
@@ -986,6 +990,7 @@ def tracker_day_states(
             _marks(db, habit),
             _modes(db, habit),
             _today(user),
+            unit=tracker["unit"] if tracker else "",
         )
     except (cv.PassportError, ValueError, TypeError, KeyError):
         return None  # an unreadable passport must not break the tracker page

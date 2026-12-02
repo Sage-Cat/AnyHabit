@@ -25,6 +25,7 @@ export const DAY_STATUS_STYLES = {
   minimum: 'bg-lime-300',
   fail: 'bg-rose-500',
   exception: 'bg-sky-300',
+  open: 'bg-violet-300',
   no_data: 'bg-stone-200',
   unrated: 'bg-amber-200',
   invalid: 'bg-stone-400'
@@ -36,6 +37,7 @@ export const DAY_STATUS_LABELS = {
   minimum: 'Мінімум',
   fail: 'Порушення',
   exception: 'Виняток',
+  open: 'Триває',
   no_data: 'Немає даних',
   unrated: 'Без критерію',
   invalid: 'Перевірити запис'
@@ -51,6 +53,7 @@ export const DAY_STATUS_FILLS = {
   minimum: '#bef264',
   fail: '#f43f5e',
   exception: '#7dd3fc',
+  open: '#c4b5fd',
   no_data: '#e7e5e4',
   unrated: '#fde68a',
   invalid: '#a8a29e'
