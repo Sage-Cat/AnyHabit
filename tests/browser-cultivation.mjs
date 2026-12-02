@@ -188,6 +188,8 @@ try {
   check('calendar renders day cells', dayCells >= 1, String(dayCells));
   const todayCell = await page.locator('[data-testid="day-calendar"] button').last().getAttribute('aria-label');
   check('calendar marks today with the status', todayCell.endsWith(statusLabel), todayCell);
+  const todayCellTip = await page.locator('[data-testid="day-calendar"] button').last().getAttribute('title');
+  check("the calendar's tooltip names a success by icon", todayCellTip.endsWith('— ✅'), todayCellTip);
   check('a sleep day is named as the night before it', /^ніч \d.*–/.test(todayCell), todayCell);
   const todayCellText = (await page.locator('[data-testid="day-calendar"] button').last().innerText()).trim();
   check('the sleep calendar shows both dates of the night', /^\d{1,2}–\d{1,2}$/.test(todayCellText), todayCellText);
@@ -534,9 +536,23 @@ try {
       .locator(`[data-testid="habits-heatmap-grid"] [data-date="${work.failDay}"][data-state="fail"]`)
       .count()) === 1
   );
+  const combinedFailTip = await page
+    .locator(`[data-testid="habits-heatmap-grid"] [data-date="${work.failDay}"]`)
+    .getAttribute('title');
+  check(
+    'the combined heatmap names successes and failures by icon',
+    combinedFailTip.includes('✅') && combinedFailTip.includes('❌') && !/успіх|порушен/.test(combinedFailTip),
+    combinedFailTip
+  );
   const habitWidgetFail = page.locator(`[data-testid="widget-heatmap"] [data-date="${work.failDay}"]`);
   await habitWidgetFail.waitFor({ timeout: 10000 });
   check("a habit's heatmap widget shows its failed day", (await habitWidgetFail.getAttribute('data-state')) === 'fail');
+  const habitWidgetFailTip = await habitWidgetFail.getAttribute('title');
+  check(
+    "a day's tooltip names a failure by icon",
+    habitWidgetFailTip.includes('— ❌') && !habitWidgetFailTip.includes('Порушення'),
+    habitWidgetFailTip
+  );
   await page.locator('[data-testid="pending-habits"], [data-testid="pending-habits-empty"]').first().waitFor();
   const awaitedNames = await page.evaluate(async () => {
     const overview = await (await fetch('/cultivation/overview', { credentials: 'include' })).json();
@@ -848,12 +864,18 @@ try {
   });
   const stateTip = page.getByTestId('state-tip');
   await stateTip.waitFor();
-  const settleText = await stateTip.innerText();
+  // The tooltip keeps a value and its unit together with no-break spaces.
+  const settleText = (await stateTip.innerText()).replace(/\u00a0/g, ' ');
   check(
     'hovering an arrow shows its condition and the value now',
     settle.condition.startsWith('за ') &&
       settleText.includes(settle.condition) &&
       settleText.includes(`зараз: ${settle.now}`),
+    settleText
+  );
+  check(
+    "an arrow's tooltip names success by icon",
+    settle.condition.includes('✅ ≥') && !/успіх/i.test(settleText),
     settleText
   );
   await page.mouse.move(5, 5);

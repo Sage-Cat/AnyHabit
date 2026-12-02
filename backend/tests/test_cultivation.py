@@ -1540,11 +1540,11 @@ def main() -> int:
         settle["events"][0]
         == {
             "label": "закріплення",
-            "condition": "за 14 дн.: оцінено ≥ 10 дн., успіх ≥ 70%",
+            "condition": "за 14 дн.: оцінено ≥ 10 дн., ✅ ≥ 70%",
             "auto": True,
             "tone": "forward",
             "open": True,
-            "now": "оцінено 5 дн., успіх 100%",
+            "now": "оцінено 5 дн., ✅ 100%",
             "progress": "50%",
         },
         str(settle),
@@ -1582,17 +1582,17 @@ def main() -> int:
     own = cv.stage_map(custom, days, found, map_today, single, {"failed_on": None})
     check(
         "every condition follows the passport's own thresholds",
-        arc(own, "formation", "stabilization")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., успіх ≥ 75%"
+        arc(own, "formation", "stabilization")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., ✅ ≥ 75%"
         and arc(own, "formation", "failed")["events"][0]["condition"] == "28 дн. формування без закріплення"
         and arc(own, "stabilization", "integrated")["events"][0]["condition"]
-        == "за 56 дн.: оцінено ≥ 6 дн., успіх ≥ 75%, відхилення ≤ 21 дн., був збій із поверненням ≤ 14 дн."
+        == "за 56 дн.: оцінено ≥ 6 дн., ✅ ≥ 75%, відхилення ≤ 21 дн., ❌ → ✅ ≤ 14 дн."
         and arc(own, "integrated", "stabilization")["events"][0]["condition"]
-        == "відхилення > 21 дн. або за 56 дн. успіх < 50% (оцінено ≥ 4 дн.)",
+        == "відхилення > 21 дн. або за 56 дн. ✅ < 50% (оцінено ≥ 4 дн.)",
         json.dumps(own["transitions"], ensure_ascii=False)[:600],
     )
     check(
         "the drop never reads above the promotion threshold",
-        arc(own, "stabilization", "formation")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., успіх < 75%",
+        arc(own, "stabilization", "formation")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., ✅ < 75%",
     )
     failed_on = (D0 + timedelta(days=13)).isoformat()
     lost = cv.stage_map(SPEC, days, found, map_today, single, {"failed_on": failed_on})
@@ -1648,7 +1648,7 @@ def main() -> int:
         "an integrated habit goes up a level by your decision, or slips back to stabilization",
         sorted(opened(kept)) == [("integrated", "formation", "рівень ↑"), ("integrated", "stabilization", "зрив")]
         and arc(kept, "integrated", "formation")["events"][0]["condition"] == "ваше рішення → рівень 2"
-        and arc(kept, "integrated", "stabilization")["events"][0]["now"] == "відхилення 0 дн., оцінено 0 дн., успіх —"
+        and arc(kept, "integrated", "stabilization")["events"][0]["now"] == "відхилення 0 дн., оцінено 0 дн., ✅ —"
         and arc(kept, "formation", "formation") is None,
         str(opened(kept)),
     )
@@ -1702,8 +1702,28 @@ def main() -> int:
     untested = arc(by_streak, "stabilization", "integrated")["events"][0]
     check(
         "integration says it still needs a lapse and a return",
-        untested["now"].endswith("повернення не перевірено (збою не було)"),
+        untested["now"].endswith("❌ ще не було"),
         untested["now"],
+    )
+    lapse = [night(D0 + timedelta(i), "23:10", "06:50") for i in range(6)]
+    lapse[2] = night(D0 + timedelta(2), "02:10", "11:40")
+    lapse_days, lapse_vers = sleep_days(lapse, D0 + timedelta(5))
+    returned = arc(
+        cv.stage_map(
+            {**SPEC, "stage": "stabilization"},
+            lapse_days,
+            cv.find_episodes(lapse_days, lapse_vers),
+            D0 + timedelta(5),
+            single,
+            {"failed_on": None},
+        ),
+        "stabilization",
+        "integrated",
+    )["events"][0]
+    check(
+        "integration names a failure and the return to success by icons",
+        returned["now"] == "оцінено 6 дн., ✅ 83%, відхилення 2 дн., ❌ → ✅ 1 дн." and "❌ → ✅ ≤ 2 дн." in returned["condition"],
+        returned["now"] + " | " + returned["condition"],
     )
     lost_held = cv.stage_map(SPEC, days, found, map_today, single, {"failed_on": failed_on}, paused=True)
     check(
