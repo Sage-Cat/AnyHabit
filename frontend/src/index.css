@@ -347,3 +347,154 @@ body {
   border-color: #253042 !important;
   color: #e5e7eb !important;
 }
+
+/* State maps of a habit: the colours follow the theme through these variables. */
+.state-map {
+  --sm-bg: #ffffff;
+  --sm-line: #a8a29e;
+  --sm-text: #292524;
+  --sm-muted: #78716c;
+  --sm-go: #059669;
+  --sm-back: #e11d48;
+  --sm-go-bg: #ecfdf5;
+  --sm-back-bg: #fff1f2;
+}
+
+.theme-dark .state-map {
+  --sm-bg: #111827;
+  --sm-line: #475569;
+  --sm-text: #e5e7eb;
+  --sm-muted: #94a3b8;
+  --sm-go: #34d399;
+  --sm-back: #fb7185;
+  --sm-go-bg: #11332a;
+  --sm-back-bg: #3f1d2e;
+}
+
+.state-map .sm-init {
+  fill: var(--sm-text);
+}
+
+.state-map .sm-node {
+  fill: var(--sm-bg);
+  stroke: var(--sm-line);
+  stroke-width: 1.5px;
+}
+
+.state-map .sm-node.is-current {
+  fill: var(--sm-go-bg);
+  stroke: var(--sm-go);
+  stroke-width: 3px;
+}
+
+.state-map .sm-node.is-current.is-failed {
+  fill: var(--sm-back-bg);
+  stroke: var(--sm-back);
+}
+
+.state-map .sm-node.is-paused {
+  stroke-dasharray: 6 4;
+}
+
+.state-map .sm-node-label {
+  fill: var(--sm-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.state-map .sm-node-detail {
+  fill: var(--sm-muted);
+  font-size: 10px;
+}
+
+.state-map .sm-line {
+  fill: none;
+  stroke: var(--sm-line);
+  stroke-width: 1.5px;
+}
+
+.state-map .sm-head {
+  fill: var(--sm-line);
+}
+
+.state-map .sm-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+}
+
+.state-map .sm-arc {
+  cursor: pointer;
+  outline: none;
+}
+
+.state-map .sm-arc.is-manual .sm-line {
+  stroke-dasharray: 5 4;
+}
+
+.state-map .sm-arc.is-go .sm-line,
+.state-map .sm-arc.is-back .sm-line {
+  stroke-width: 2.25px;
+}
+
+.state-map .sm-arc.is-go .sm-line {
+  stroke: var(--sm-go);
+}
+
+.state-map .sm-arc.is-go .sm-head {
+  fill: var(--sm-go);
+}
+
+.state-map .sm-arc.is-back .sm-line {
+  stroke: var(--sm-back);
+}
+
+.state-map .sm-arc.is-back .sm-head {
+  fill: var(--sm-back);
+}
+
+.state-map .sm-arc.is-active .sm-line,
+.state-map .sm-arc:focus-visible .sm-line {
+  stroke-width: 3.5px;
+}
+
+.state-map .sm-label {
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--sm-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.state-map .sm-label .is-idle {
+  fill: var(--sm-muted);
+}
+
+.state-map .sm-label .is-go {
+  fill: var(--sm-go);
+  font-weight: 600;
+}
+
+.state-map .sm-label .is-back {
+  fill: var(--sm-back);
+  font-weight: 600;
+}
+
+.state-map .sm-key {
+  display: inline-block;
+  width: 18px;
+  border-top: 2px solid var(--sm-line);
+}
+
+.state-map .sm-key.is-go {
+  border-top-color: var(--sm-go);
+}
+
+.state-map .sm-key.is-back {
+  border-top-color: var(--sm-back);
+}
+
+.state-map .sm-key.is-manual {
+  border-top-style: dashed;
+}

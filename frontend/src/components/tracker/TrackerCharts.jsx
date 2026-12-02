@@ -102,6 +102,7 @@ function TrackerCharts({
   habitLevel,
   habitTolerance,
   habitWeekdays,
+  isHabit = false,
   deleteLog,
   updateLog
 }) {
@@ -161,67 +162,70 @@ function TrackerCharts({
 
   return (
     <div className="mb-8 grid gap-6 xl:grid-cols-2" data-testid="tracker-charts">
-      <div className={cardClass}>
-        <div className="mb-4 flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-          <h2 className="text-sm font-semibold text-stone-700">Історія прогресу</h2>
-          <p className="text-xs text-gray-400">Останні 120 днів</p>
+      {/* A habit's history is its stages and day states; the raw amounts over time are left to plain trackers. */}
+      {!isHabit && (
+        <div className={cardClass} data-testid="tracker-history">
+          <div className="mb-4 flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <h2 className="text-sm font-semibold text-stone-700">Історія прогресу</h2>
+            <p className="text-xs text-gray-400">Останні 120 днів</p>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              {isQuit ? (
+                <LineChart data={historicalChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="label" minTickGap={35} tick={chartAxisTick} />
+                  <YAxis tick={chartAxisTick} allowDecimals={false} />
+                  <Tooltip />
+                  <Line
+                    type="monotone"
+                    dataKey="value"
+                    stroke="#111827"
+                    strokeWidth={2.5}
+                    dot={false}
+                    name="Днів серії"
+                  />
+                </LineChart>
+              ) : (
+                <AreaChart data={historicalChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="progressArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#111827" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#111827" stopOpacity={0.03} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="label" minTickGap={35} tick={chartAxisTick} />
+                  <YAxis tick={chartAxisTick} />
+                  <Tooltip />
+                  <Area
+                    type="monotone"
+                    dataKey="value"
+                    stroke="#111827"
+                    fill="url(#progressArea)"
+                    strokeWidth={2.2}
+                    name="Щоденна кількість"
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="cumulative"
+                    stroke="#6b7280"
+                    strokeWidth={1.4}
+                    dot={false}
+                    name="Накопичено"
+                  />
+                </AreaChart>
+              )}
+            </ResponsiveContainer>
+          </div>
         </div>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            {isQuit ? (
-              <LineChart data={historicalChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="label" minTickGap={35} tick={chartAxisTick} />
-                <YAxis tick={chartAxisTick} allowDecimals={false} />
-                <Tooltip />
-                <Line
-                  type="monotone"
-                  dataKey="value"
-                  stroke="#111827"
-                  strokeWidth={2.5}
-                  dot={false}
-                  name="Днів серії"
-                />
-              </LineChart>
-            ) : (
-              <AreaChart data={historicalChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="progressArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#111827" stopOpacity={0.32} />
-                    <stop offset="95%" stopColor="#111827" stopOpacity={0.03} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="label" minTickGap={35} tick={chartAxisTick} />
-                <YAxis tick={chartAxisTick} />
-                <Tooltip />
-                <Area
-                  type="monotone"
-                  dataKey="value"
-                  stroke="#111827"
-                  fill="url(#progressArea)"
-                  strokeWidth={2.2}
-                  name="Щоденна кількість"
-                />
-                <Line
-                  type="monotone"
-                  dataKey="cumulative"
-                  stroke="#6b7280"
-                  strokeWidth={1.4}
-                  dot={false}
-                  name="Накопичено"
-                />
-              </AreaChart>
-            )}
-          </ResponsiveContainer>
-        </div>
-      </div>
+      )}
 
       {/* The heatmap now covers quit trackers too, where a red cell marks a
           relapse — the clearest view of a pattern the streak number hides.
           A cultivated habit's map shows how each day was judged instead. */}
       {buildHeatmap && (
-        <div className={cardClass}>
+        <div className={cardClass} data-testid="tracker-heatmap-card">
           <div className="mb-4 flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
             <h2 className="text-sm font-semibold text-stone-700">
               {habitStates ? 'Теплова карта успіхів і порушень' : 'Теплова карта регулярності'}

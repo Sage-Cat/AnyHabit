@@ -6,7 +6,15 @@ import { formatWindowLabel } from '../../utils/tracker';
 const cardClass = 'rounded-3xl border border-gray-100 bg-white p-6 shadow-sm';
 const cardHeadingClass = 'mb-2 flex items-center gap-2 text-sm font-medium text-gray-500';
 
-function TrackerStats({ selectedTracker, dailyProgress, currentMath, streakStats, consistency, shareStats }) {
+function TrackerStats({
+  selectedTracker,
+  dailyProgress,
+  currentMath,
+  streakStats,
+  consistency,
+  shareStats,
+  isHabit = false
+}) {
   const isQuit = selectedTracker.type === 'quit';
   const isBoolean = selectedTracker.type === 'boolean';
   const hasImpact = selectedTracker.impact_amount > 0 && !isBoolean;
@@ -16,7 +24,12 @@ function TrackerStats({ selectedTracker, dailyProgress, currentMath, streakStats
 
   return (
     <div className="flex flex-col px-4 md:px-10">
-      <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {/* A habit keeps only what it did and its impact: one card fills the row, two share it. */}
+      <div
+        className={`mb-8 grid grid-cols-1 gap-4 ${
+          isHabit ? (hasImpact ? 'md:grid-cols-2' : '') : 'md:grid-cols-2 xl:grid-cols-3'
+        }`}
+      >
         <div className={cardClass}>
           <div className={cardHeadingClass}>
             {isQuit ? <TrendingUp size={16} /> : <Activity size={16} />}
@@ -73,40 +86,44 @@ function TrackerStats({ selectedTracker, dailyProgress, currentMath, streakStats
           )}
         </div>
 
-        <div className={`${cardClass} flex flex-col justify-between`}>
-          <div className={cardHeadingClass}>
-            <Flame size={16} />
-            Серії
-          </div>
-          <div className={`mt-3 grid gap-4 ${shareStats?.groupStreakStats ? 'grid-cols-3' : 'grid-cols-2'}`}>
-            <div className="rounded-2xl border border-gray-100 bg-stone-50 p-4">
-              <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">Поточна</div>
-              <div className="mt-1 text-3xl font-semibold text-stone-900">{streakStats.current}</div>
-              <div className="mt-1 text-xs text-gray-500">{streakStats.periodLabel}</div>
+        {!isHabit && (
+          <div className={`${cardClass} flex flex-col justify-between`}>
+            <div className={cardHeadingClass}>
+              <Flame size={16} />
+              Серії
             </div>
-            <div className="rounded-2xl border border-gray-100 bg-stone-50 p-4">
-              <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">Найдовша</div>
-              <div className="mt-1 text-3xl font-semibold text-stone-900">{streakStats.longest}</div>
-              <div className="mt-1 text-xs text-gray-500">{streakStats.periodLabel}</div>
-            </div>
-            {shareStats?.groupStreakStats && (
+            <div className={`mt-3 grid gap-4 ${shareStats?.groupStreakStats ? 'grid-cols-3' : 'grid-cols-2'}`}>
               <div className="rounded-2xl border border-gray-100 bg-stone-50 p-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">Група</div>
-                <div className="mt-1 text-3xl font-semibold text-stone-900">{shareStats.groupStreakStats.current}</div>
-                <div className="mt-1 text-xs text-gray-500">{shareStats.groupStreakStats.periodLabel}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">Поточна</div>
+                <div className="mt-1 text-3xl font-semibold text-stone-900">{streakStats.current}</div>
+                <div className="mt-1 text-xs text-gray-500">{streakStats.periodLabel}</div>
               </div>
+              <div className="rounded-2xl border border-gray-100 bg-stone-50 p-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">Найдовша</div>
+                <div className="mt-1 text-3xl font-semibold text-stone-900">{streakStats.longest}</div>
+                <div className="mt-1 text-xs text-gray-500">{streakStats.periodLabel}</div>
+              </div>
+              {shareStats?.groupStreakStats && (
+                <div className="rounded-2xl border border-gray-100 bg-stone-50 p-4">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">Група</div>
+                  <div className="mt-1 text-3xl font-semibold text-stone-900">
+                    {shareStats.groupStreakStats.current}
+                  </div>
+                  <div className="mt-1 text-xs text-gray-500">{shareStats.groupStreakStats.periodLabel}</div>
+                </div>
+              )}
+            </div>
+
+            {isQuit && streakStats.totalRelapses > 0 && (
+              <p className="mt-3 text-xs text-gray-400">
+                Зривів записано: {streakStats.totalRelapses}. Почати знову — теж прогрес.
+              </p>
             )}
           </div>
-
-          {isQuit && streakStats.totalRelapses > 0 && (
-            <p className="mt-3 text-xs text-gray-400">
-              Зривів записано: {streakStats.totalRelapses}. Почати знову — теж прогрес.
-            </p>
-          )}
-        </div>
+        )}
 
         {/* A streak says nothing about the nine times you missed. This does. */}
-        {consistency?.totalPeriods > 0 && (
+        {!isHabit && consistency?.totalPeriods > 0 && (
           <div className={`${cardClass} flex flex-col justify-between`}>
             <div className={cardHeadingClass}>
               <Percent size={16} />

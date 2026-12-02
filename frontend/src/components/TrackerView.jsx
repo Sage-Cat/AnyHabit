@@ -1,7 +1,9 @@
 import { useAppState } from '../state/appState';
 import { useTrackerHabit } from '../hooks/useTrackerHabit';
+import HabitStateMaps from './cultivation/HabitStateMaps';
 import HabitTimer from './cultivation/HabitTimer';
 import TrackerHabitCard from './cultivation/TrackerHabitCard';
+import { hasDayStates } from './cultivation/helpers';
 import JournalSection from './tracker/JournalSection';
 import TrackerCharts from './tracker/TrackerCharts';
 import TrackerHeader from './tracker/TrackerHeader';
@@ -47,6 +49,9 @@ function TrackerView() {
   const trackerHabit = useTrackerHabit(selectedTracker?.id);
 
   if (!selectedTracker) return null;
+  // A cultivated habit is judged by its stages and levels, so the tracker's streaks and history are left out.
+  const isHabit = Boolean(trackerHabit) || hasDayStates(buildHeatmap);
+  const ownHabit = trackerHabit?.tracker?.id === selectedTracker.id ? trackerHabit : null;
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -72,10 +77,10 @@ function TrackerView() {
         />
 
         <TrackerHabitCard habit={trackerHabit} trackerDescription={selectedTracker.description} />
-        {trackerHabit?.kind === 'build' &&
-          trackerHabit.tracker?.id === selectedTracker.id &&
-          !trackerHabit.paused &&
-          !selectedTracker.archived_at && <HabitTimer key={trackerHabit.id} habitId={trackerHabit.id} />}
+        {ownHabit?.kind === 'build' && !ownHabit.paused && !selectedTracker.archived_at && (
+          <HabitTimer key={ownHabit.id} habitId={ownHabit.id} />
+        )}
+        {ownHabit && <HabitStateMaps key={`maps-${ownHabit.id}`} habit={ownHabit} />}
 
         <TrackerStats
           selectedTracker={selectedTracker}
@@ -84,6 +89,7 @@ function TrackerView() {
           streakStats={streakStats}
           consistency={consistency}
           shareStats={shareStats}
+          isHabit={isHabit}
         />
 
         <div className="flex flex-col px-4 pb-10 md:px-10">
@@ -98,6 +104,7 @@ function TrackerView() {
             habitLevel={trackerHabit?.level}
             habitTolerance={trackerHabit?.tolerance}
             habitWeekdays={trackerHabit?.weekdays}
+            isHabit={isHabit}
             deleteLog={handleDeleteLog}
             updateLog={updateLog}
           />
