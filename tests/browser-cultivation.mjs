@@ -704,13 +704,13 @@ try {
   );
   await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="tracker-heatmap"]');
-  const [history, heatmapCard] = await page
+  const [heatmapCard, daysCard] = await page
     .locator('[data-testid="tracker-charts"] > div')
     .evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
   check(
     'tracker charts sit side by side on a wide screen',
-    Math.abs(history.top - heatmapCard.top) < 2 && heatmapCard.left > history.left,
-    JSON.stringify([history, heatmapCard])
+    Math.abs(heatmapCard.top - daysCard.top) < 2 && daysCard.left > heatmapCard.left,
+    JSON.stringify([heatmapCard, daysCard])
   );
   const heatmapWidth = (await page.locator('[data-testid="tracker-heatmap"]').boundingBox()).width;
   check(
@@ -795,6 +795,72 @@ try {
     'the tracker heatmap legend names the day states',
     ['Успіх', 'Порушення', 'У допуску'].every((label) => chartsText.includes(label))
   );
+
+  console.log('\n[7b] State maps on the habit page');
+  const contentText = await page.locator('[data-testid="tracker-content"]').innerText();
+  check(
+    "a habit's page leaves out streaks, regularity and the progress history",
+    !/Серії|Регулярність|Історія прогресу/.test(contentText) &&
+      (await page.locator('[data-testid="tracker-history"]').count()) === 0
+  );
+  const maps = page.locator('[data-testid="habit-state-maps"]');
+  await maps.locator('[data-testid="state-map-levels"]').waitFor();
+  const workHabit = await page.evaluate(
+    async (id) => (await fetch(`/cultivation/habits/${id}?history_days=0`, { credentials: 'include' })).json(),
+    work.id
+  );
+  const stageNode = maps.locator('[data-testid="state-map-stages"] [data-testid="state-node"][data-current="true"]');
+  const levelNode = maps.locator('[data-testid="state-map-levels"] [data-testid="state-node"][data-current="true"]');
+  check(
+    "the state maps light the habit's stage and level",
+    (await stageNode.count()) === 1 &&
+      (await stageNode.getAttribute('data-state')) === workHabit.machine.stages.current &&
+      workHabit.machine.stages.current === workHabit.stage &&
+      (await levelNode.getAttribute('data-state')) === String(workHabit.ladder.current),
+    `${await stageNode.getAttribute('data-state')} vs ${workHabit.stage}`
+  );
+  const litFrom = await maps
+    .locator('[data-testid="state-map-stages"] [data-testid="state-arc"][data-open="true"]')
+    .evaluateAll((nodes) => nodes.map((node) => node.dataset.from));
+  check(
+    'only the arrows out of the current state are lit',
+    litFrom.length > 0 && litFrom.every((from) => from === workHabit.stage),
+    JSON.stringify(litFrom)
+  );
+  const settle = workHabit.machine.stages.transitions.find(
+    (arc) => arc.from === 'formation' && arc.to === 'stabilization'
+  ).events[0];
+  await maps.locator('[data-testid="state-arc"][data-from="formation"][data-to="stabilization"] .sm-hit').hover({
+    force: true
+  });
+  const stateTip = maps.getByTestId('state-tip');
+  await stateTip.waitFor();
+  const settleText = await stateTip.innerText();
+  check(
+    'hovering an arrow shows its condition and the value now',
+    settle.condition.startsWith('за ') &&
+      settleText.includes(settle.condition) &&
+      settleText.includes(`зараз: ${settle.now}`),
+    settleText
+  );
+  await page.mouse.move(5, 5);
+  await stateTip.waitFor({ state: 'detached' });
+  await maps.locator('[data-testid="state-arc"][data-from="formation"][data-to="failed"]').focus();
+  check('the keyboard reaches an arrow and shows its condition', (await stateTip.innerText()).includes('термін'));
+  await maps.locator('[data-testid="state-arc"][data-from="stabilization"][data-to="integrated"] text').click();
+  check('a tap on an arrow shows its condition', (await stateTip.innerText()).includes('інтеграція'));
+  const wideViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 840 });
+  const phoneFit = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="habit-state-maps"]');
+    return { right: card.getBoundingClientRect().right, inside: card.scrollWidth <= card.clientWidth + 1 };
+  });
+  check(
+    'the state maps fit a phone and scroll inside their card',
+    phoneFit.right <= 390 && phoneFit.inside,
+    JSON.stringify(phoneFit)
+  );
+  await page.setViewportSize(wideViewport);
 
   const laterTrackerId = await page.evaluate(async () => {
     const start = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);

@@ -1478,6 +1478,187 @@ def main() -> int:
         cv.timer_run_end(late_start, late_start + timedelta(hours=1), 30, run_midnight) == (run_midnight, True),
     )
 
+    print("\n[4f] State maps")
+
+    def arc(graph, src, dst):
+        return next((t for t in graph["transitions"] if t["from"] == src and t["to"] == dst), None)
+
+    def opened(graph):
+        return [(t["from"], t["to"], e["label"]) for t in graph["transitions"] for e in t["events"] if e["open"]]
+
+    five = [night(D0 + timedelta(i), "23:00", "07:00") for i in range(5)]
+    map_today = D0 + timedelta(days=4)
+    days, vers = sleep_days(five, map_today)
+    found = cv.find_episodes(days, vers)
+    single = cv.build_ladder("sleep", SPEC, "formation", "год")
+    attempt = {"day": 5, "days": 14, "deadline": (D0 + timedelta(days=13)).isoformat(), "failed_on": None}
+    forming = cv.stage_map(SPEC, days, found, map_today, single, attempt)
+    settle, deadline = arc(forming, "formation", "stabilization"), arc(forming, "formation", "failed")
+    check(
+        "the stage map has five states and stands on formation with its day",
+        [state["id"] for state in forming["states"]]
+        == ["planned", "formation", "stabilization", "integrated", "failed"]
+        and forming["current"] == "formation"
+        and forming["detail"] == "день 5/14",
+        str(forming["states"]),
+    )
+    check(
+        "the move to stabilization reads the passport's thresholds and the attempt's values",
+        settle["events"][0]
+        == {
+            "label": "закріплення",
+            "condition": "за 14 дн.: оцінено ≥ 10 дн., успіх ≥ 70%",
+            "auto": True,
+            "tone": "forward",
+            "open": True,
+            "now": "оцінено 5 дн., успіх 100%",
+            "progress": "50%",
+        },
+        str(settle),
+    )
+    check(
+        "formation runs out of time into the failed state",
+        deadline["events"][0]["condition"] == "14 дн. формування без закріплення"
+        and deadline["events"][0]["now"] == "день 5/14, до 15.11"
+        and deadline["events"][0]["tone"] == "back",
+        str(deadline),
+    )
+    check(
+        "only the moves out of the current state are open",
+        sorted(opened(forming)) == [("formation", "failed", "термін"), ("formation", "stabilization", "закріплення")],
+        str(opened(forming)),
+    )
+    check(
+        "a single rung has no level move and a failure on level 1 asks for a new attempt",
+        arc(forming, "integrated", "formation") is None
+        and arc(forming, "failed", "formation")["events"][0]["label"] == "нова спроба"
+        and arc(forming, "failed", "stabilization") is None,
+    )
+    custom = {
+        **SPEC,
+        "stabilization": {"window_days": 28, "min_observed_days": 3, "min_success_rate": 0.75, "drop_rate": 0.9},
+        "integration": {
+            "window_days": 56,
+            "min_observed_days": 6,
+            "min_success_rate": 0.75,
+            "max_deviation_days": 21,
+            "max_recovery_days": 14,
+        },
+        "maintenance": {"window_days": 56, "min_success_rate": 0.5, "max_deviation_days": 21, "min_observed_days": 4},
+    }
+    own = cv.stage_map(custom, days, found, map_today, single, {"failed_on": None})
+    check(
+        "every condition follows the passport's own thresholds",
+        arc(own, "formation", "stabilization")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., успіх ≥ 75%"
+        and arc(own, "formation", "failed")["events"][0]["condition"] == "28 дн. формування без закріплення"
+        and arc(own, "stabilization", "integrated")["events"][0]["condition"]
+        == "за 56 дн.: оцінено ≥ 6 дн., успіх ≥ 75%, відхилення ≤ 21 дн., повернення після збою ≤ 14 дн."
+        and arc(own, "integrated", "stabilization")["events"][0]["condition"]
+        == "відхилення > 21 дн. або за 56 дн. успіх < 50% (оцінено ≥ 4 дн.)",
+        json.dumps(own["transitions"], ensure_ascii=False)[:600],
+    )
+    check(
+        "the drop never reads above the promotion threshold",
+        arc(own, "stabilization", "formation")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., успіх < 75%",
+    )
+    failed_on = (D0 + timedelta(days=13)).isoformat()
+    lost = cv.stage_map(SPEC, days, found, map_today, single, {"failed_on": failed_on})
+    check(
+        "a failed formation is its own state and waits for your decision",
+        lost["current"] == "failed" and lost["detail"] == "з 15.11" and opened(lost) == [("failed", "formation", "нова спроба")],
+        str(opened(lost)),
+    )
+    two_rungs = [{"level": {"done_by": "20:30"}}, {"level": {"done_by": "19:30"}}]
+    upper = cv.build_ladder("boolean", {"levels": two_rungs, "current_level": 2}, "formation", "", None, True)
+    lost_up = cv.stage_map(SPEC, days, found, map_today, upper, {"failed_on": failed_on})
+    check(
+        "above level 1 a failure falls back to the stabilization of the level below",
+        arc(lost_up, "failed", "formation") is None
+        and arc(lost_up, "failed", "stabilization")["events"][0]
+        == {
+            "label": "рівень ↓",
+            "condition": "ваше рішення → стабілізація рівня 1",
+            "auto": False,
+            "tone": "back",
+            "open": True,
+        },
+        str(arc(lost_up, "failed", "stabilization")),
+    )
+    quit_spec = {"stage": "stabilization", "levels": [{"streak_days": 7}, {"streak_days": 14}, {"streak_days": 30}]}
+    streaky = cv.build_ladder("quit", quit_spec, "stabilization", "", 3, False)
+    by_streak = cv.stage_map(quit_spec, [], [], map_today, streaky, {"failed_on": None})
+    back = arc(by_streak, "stabilization", "formation")
+    check(
+        "a streak rung returns any active stage to formation, on one arc with the drop",
+        [e["label"] for e in back["events"]] == ["спад", "рівень ↑"]
+        and back["events"][1]["condition"] == "серія 14 дн. без зриву → рівень 2"
+        and back["events"][1]["progress"] == "3/14"
+        and back["events"][1]["open"]
+        and arc(by_streak, "formation", "formation") is not None
+        and arc(by_streak, "integrated", "formation") is not None,
+        str(back),
+    )
+    streak_levels = cv.level_map(streaky, "stabilization", False)
+    check(
+        "a level reached by a streak needs the streak of the rung above",
+        arc(streak_levels, 1, 2)["events"][0]["label"] == "серія 14 дн."
+        and arc(streak_levels, 1, 2)["events"][0]["progress"] == "3/14"
+        and arc(streak_levels, 1, 2)["events"][0]["open"]
+        and arc(streak_levels, 2, 3)["events"][0]["label"] == "серія 30 дн."
+        and [s["label"] for s in streak_levels["states"]] == ["Рівень 1", "Рівень 2", "Рівень 3"],
+        str(streak_levels["transitions"]),
+    )
+    manual_spec = {"stage": "integrated", "levels": two_rungs}
+    manual = cv.build_ladder("boolean", manual_spec, "integrated", "", None, False)
+    kept = cv.stage_map(manual_spec, [], [], map_today, manual, {"failed_on": None})
+    check(
+        "an integrated habit goes up a level by your decision, or slips back to stabilization",
+        sorted(opened(kept)) == [("integrated", "formation", "рівень ↑"), ("integrated", "stabilization", "зрив")]
+        and arc(kept, "integrated", "formation")["events"][0]["condition"] == "ваше рішення → рівень 2"
+        and arc(kept, "integrated", "stabilization")["events"][0]["now"] == "відхилення 0 дн., успіх —"
+        and arc(kept, "formation", "formation") is None,
+        str(opened(kept)),
+    )
+    up_levels = cv.level_map(manual, "integrated", False)
+    early_levels = cv.level_map(
+        cv.build_ladder("boolean", {**manual_spec, "stage": "formation"}, "formation", "", None, False), "formation", False
+    )
+    check(
+        "a decided level waits for integration",
+        arc(up_levels, 1, 2)["events"][0]["open"]
+        and arc(up_levels, 1, 2)["events"][0]["now"] == "етап: Інтегрована"
+        and not arc(early_levels, 1, 2)["events"][0]["open"]
+        and arc(early_levels, 1, 2)["events"][0]["now"] == "етап: Формування",
+    )
+    held = cv.stage_map(SPEC, days, found, map_today, single, attempt, paused=True)
+    check(
+        "a paused habit keeps its state and nothing moves it",
+        held["current"] == "formation" and held["detail"] == "пауза" and not opened(held) and "пауза" in held["note"],
+        str(held["note"]),
+    )
+    planned_spec = {**SPEC, "stage": "planned", "start_date": (D0 + timedelta(days=10)).isoformat()}
+    waiting = cv.stage_map(planned_spec, [], [], D0, cv.build_ladder("sleep", planned_spec, "planned"), {"failed_on": None})
+    check(
+        "a planned habit starts on its date",
+        arc(waiting, "planned", "formation")["events"][0]["condition"] == "дата ≥ 12.11.2026"
+        and arc(waiting, "planned", "formation")["events"][0]["now"] == "ще 10 дн."
+        and opened(waiting) == [("planned", "formation", "старт")]
+        and waiting["detail"] == "з 12.11",
+        str(waiting["transitions"][0]),
+    )
+    second = cv.build_ladder("boolean", {"levels": two_rungs, "current_level": 2}, "formation", "", None, False)
+    check(
+        "a step down says where it lands",
+        arc(cv.level_map(second, "formation", False, earned=1), 2, 1)["events"][0]["now"] == "→ Інтегрована (рівень 1 здобуто)"
+        and arc(cv.level_map(second, "formation", False), 2, 1)["events"][0]["now"] == "етап не зміниться"
+        and arc(cv.level_map(upper, "formation", True), 2, 1)["events"][0]["now"] == "→ стабілізація рівня 1",
+    )
+    lonely = cv.level_map(single, "formation", False)
+    check(
+        "a single rung is one state with nowhere to go",
+        lonely["transitions"] == [] and lonely["states"] == [{"id": 1, "label": "Рівень 1"}] and lonely["note"],
+    )
+
     print("\n[5] API")
     workdir = Path(tempfile.mkdtemp(prefix="anyhabit-cultivation-"))
     os.environ["ANYHABIT_DATA_DIR"] = str(workdir / "data")
@@ -1516,6 +1697,14 @@ def main() -> int:
         )
         habit = created.json()
         hid = habit["id"]
+        mapped = client.get(f"/cultivation/habits/{hid}?history_days=0").json()
+        check(
+            "a habit's own data carries both state maps, the list of habits leaves them out",
+            mapped["machine"]["stages"]["current"] == "formation"
+            and mapped["machine"]["levels"]["current"] == 1
+            and all("machine" not in item for item in client.get("/cultivation/habits").json()),
+            str(mapped.get("machine"))[:300],
+        )
 
         local_today = datetime.now(TZ).date()
         yesterday = local_today - timedelta(days=1)
