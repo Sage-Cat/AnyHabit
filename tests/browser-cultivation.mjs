@@ -670,6 +670,40 @@ try {
   await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="tracker-heatmap"]');
   check('a yes/no habit has no timer', (await page.locator('[data-testid="timer"]').count()) === 0);
+  const weekly = await page.evaluate(async () => {
+    const { date } = await (await fetch('/cultivation/overview', { credentials: 'include' })).json();
+    const since = new Date(`${date}T12:00:00Z`);
+    since.setUTCDate(since.getUTCDate() - 20);
+    const start = since.toISOString().slice(0, 10);
+    const created = await fetch('/cultivation/habits', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'boolean',
+        spec: { name: 'Щотижня e2e', stage: 'formation', start_date: start, weekdays: [3] },
+        reason: 'e2e weekly',
+        effective_from: start
+      })
+    });
+    if (!created.ok) throw new Error(await created.text());
+    return (await created.json()).tracker.id;
+  });
+  await page.goto(`${BASE}/tracker/${weekly}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="tracker-heatmap"] [data-date]');
+  const weeklyCells = await page
+    .locator('[data-testid="tracker-heatmap"] [data-date]')
+    .evaluateAll((nodes) => nodes.map((node) => ({ date: node.dataset.date, state: node.dataset.state || '' })));
+  const wednesday = (value) => new Date(`${value}T12:00:00Z`).getUTCDay() === 3;
+  check(
+    'a weekly habit has one heatmap cell a week, on its day',
+    weeklyCells.length >= 24 &&
+      weeklyCells.length <= 26 &&
+      weeklyCells.every((cell) => cell.state === 'upcoming' || wednesday(cell.date)),
+    JSON.stringify(weeklyCells.slice(-4))
+  );
+  await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="tracker-heatmap"]');
   const [history, heatmapCard] = await page
     .locator('[data-testid="tracker-charts"] > div')
     .evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
