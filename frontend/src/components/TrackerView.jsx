@@ -46,7 +46,7 @@ function TrackerView() {
     journalSearch,
     setJournalSearch
   } = useAppState();
-  const trackerHabit = useTrackerHabit(selectedTracker?.id);
+  const trackerHabit = useTrackerHabit(selectedTracker?.id, habitLogs);
 
   if (!selectedTracker) return null;
   // A cultivated habit is judged by its stages and levels, so the tracker's streaks and history are left out.

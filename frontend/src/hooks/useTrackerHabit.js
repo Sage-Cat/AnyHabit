@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { fetchHabitsApi } from '../services/cultivationApi';
 
-/** The cultivated habit a tracker feeds, or null for a plain tracker. */
-export function useTrackerHabit(trackerId) {
+/**
+ * The cultivated habit a tracker feeds, or null for a plain tracker. It is read
+ * again whenever `logs` changes, since every record may move its stage.
+ */
+export function useTrackerHabit(trackerId, logs) {
   const [habit, setHabit] = useState(null);
   const [version, setVersion] = useState(0);
 
@@ -27,7 +30,7 @@ export function useTrackerHabit(trackerId) {
     return () => {
       cancelled = true;
     };
-  }, [trackerId, version]);
+  }, [trackerId, version, logs]);
 
   useEffect(() => {
     setHabit(null);
