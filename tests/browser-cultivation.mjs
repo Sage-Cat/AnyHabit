@@ -1176,6 +1176,25 @@ try {
   );
   check('the sidebar highlight is gone after a new attempt', true);
 
+  // A record changes what the maps measure, and they follow it without a reload.
+  await page.goto(`${BASE}/tracker/${failed.trackerId}`, { waitUntil: 'networkidle' });
+  const settleSelector =
+    '[data-testid="habit-state-maps"] [data-testid="state-arc"][data-from="formation"][data-to="stabilization"]';
+  await page.locator(settleSelector).waitFor({ timeout: 10000 });
+  const settleBefore = await page.locator(settleSelector).getAttribute('aria-label');
+  await page.getByRole('button', { name: 'Позначити виконаним' }).click();
+  await page.waitForFunction(
+    ([selector, old]) => document.querySelector(selector)?.getAttribute('aria-label') !== old,
+    [settleSelector, settleBefore],
+    { timeout: 10000 }
+  );
+  const settleAfter = await page.locator(settleSelector).getAttribute('aria-label');
+  check(
+    'a record updates the state maps without a reload',
+    settleBefore.includes('зараз: оцінено 0 дн.') && settleAfter.includes('зараз: оцінено 1 дн.'),
+    `${settleBefore} → ${settleAfter}`
+  );
+
   console.log('\n[12] Levels by streak');
   const streakName = `Серія ${stamp}`;
   const streakHabit = await page.evaluate(async (name) => {
