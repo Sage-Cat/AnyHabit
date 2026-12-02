@@ -109,9 +109,9 @@ function PracticePage() {
                 </section>
               )}
 
-              <CultivationScheme rank={overview.rank} />
-
               <RankCard rank={overview.rank} />
+
+              <CultivationScheme rank={overview.rank} />
 
               {total === 0 && (
                 <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center text-gray-500">
