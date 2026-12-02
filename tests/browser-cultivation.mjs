@@ -590,6 +590,19 @@ try {
     pausedTimer?.logged_minutes > 0 && !pausedTimer?.running,
     JSON.stringify(pausedTimer)
   );
+  const focusTodayCell = page.locator(`[data-testid="tracker-heatmap"] [data-date="${focusHabit.date}"]`);
+  await page
+    .waitForSelector(`[data-testid="tracker-heatmap"] [data-date="${focusHabit.date}"][data-state="open"]`, {
+      timeout: 5000
+    })
+    .catch(() => {});
+  check(
+    "today's run below the goal is shown as going on, not as a failure",
+    (await focusDay()) === 'open' &&
+      (await focusTodayCell.getAttribute('data-state')) === 'open' &&
+      (await focusTodayCell.getAttribute('title')).includes('Триває'),
+    `${await focusDay()} ${await focusTodayCell.getAttribute('data-state')} ${await focusTodayCell.getAttribute('title')}`
+  );
   const timerSlider = timerCard.locator('[data-testid="timer-slider"]');
   await timerSlider.focus();
   const timerPut = () =>

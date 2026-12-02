@@ -131,6 +131,39 @@ def main() -> int:
     build_spec = {"name": "Read", "stage": "formation", "start_date": D0.isoformat(), "level": {"min_amount": 10}}
     days = cv.build_days("build", versions((D0, build_spec)), obs, {}, [], d)
     check("build habit: threshold met", days[-1].status == "success" and days[0].status == "no_data")
+    short = {d: cv.Observation(amount=5, events=1)}
+    build = versions((D0, build_spec))
+    timed_today = cv.build_days("build", build, short, {}, [], d, unit="хв")[-1]
+    check(
+        "timed habit: today below the goal is open, not a failure",
+        (timed_today.status, timed_today.met, timed_today.as_dict()["status_label"]) == ("open", None, "Триває"),
+        timed_today.status,
+    )
+    check(
+        "timed habit: the day below the goal fails once it is over",
+        cv.build_days("build", build, short, {}, [], d, today=d + timedelta(days=1), unit="хв")[-1].status == "fail",
+    )
+    check(
+        "a habit counted in other units fails today at once",
+        cv.build_days("build", build, short, {}, [], d, unit="кроків")[-1].status == "fail",
+    )
+    check(
+        "a failure marked by hand today stays a failure",
+        cv.build_days("build", build, short, {d: {"status": "fail", "reason": "x"}}, [], d, unit="хв")[-1].status
+        == "fail",
+    )
+    banded = {**build_spec, "tolerance": {"min_amount": 4}}
+    within = cv.build_days("build", versions((D0, banded)), short, {}, [], d, unit="хв")[-1]
+    check("timed habit: today within the tolerance is a success", within.status == "success" and bool(within.warning))
+    check(
+        "an open day is neither observed nor a deviation",
+        cv.rate([timed_today], 30, d)["observed_days"] == 0 and cv.find_episodes([timed_today], build) == [],
+    )
+    late = {d: cv.Observation(nights=[night(d, "04:00", "12:00")])}
+    check(
+        "a sleep habit counted in hours is not a timer",
+        cv.build_days("sleep", versions((D0, SPEC)), late, {}, [], d, unit="год")[-1].status == "fail",
+    )
     quit_spec = {"name": "No phone", "stage": "formation", "start_date": D0.isoformat()}
     days = cv.build_days(
         "quit", versions((D0, quit_spec)), {d: cv.Observation(events=1)}, {}, [], d + timedelta(days=1)
@@ -3522,9 +3555,22 @@ def main() -> int:
                 "a pause writes the run to the day",
                 paused["running"] is False
                 and 9.9 <= paused["logged_minutes"] <= 10.2
-                and day_of(focus["id"], t_today).get("status") == "fail"
                 and timed.post(f"/cultivation/habits/{focus['id']}/timer/pause").status_code == 409,
                 str(paused),
+            )
+            focus_view = timed.get(f"/cultivation/habits/{focus['id']}").json()
+            focus_map = timed.get(f"/trackers/{focus['tracker']['id']}/analytics").json()["build_heatmap"]
+            focus_cell = {c["date"]: c for week in focus_map["columns"] for c in week}.get(t_today.isoformat(), {})
+            check(
+                "today below the timer's goal is open, not a failure",
+                day_of(focus["id"], t_today).get("status") == "open"
+                and focus_view["today"]["day"]["status_label"] == "Триває"
+                and focus_view["today"]["pending"] is False
+                and focus_view["recovery"]["current_deviation"] is None
+                and focus_view["rates"]["30"]["observed_days"] == 0
+                and focus_view["rates"]["30"]["counts"]["open"] == 1
+                and focus_cell.get("status") == "open",
+                f"{focus_view['today']} {focus_view['recovery']} {focus_cell}",
             )
             timed.post(f"/cultivation/habits/{focus['id']}/timer/start")
             set_started(focus["id"], datetime.now(TZ) - timedelta(minutes=40))
