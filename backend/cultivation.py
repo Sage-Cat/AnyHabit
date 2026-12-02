@@ -1292,6 +1292,303 @@ def stage_readiness(
     return None if progress is None else progress["readiness"]
 
 
+# ---------------------------------------------------------------------------
+# State maps: the stage and level machines as graphs, with each arrow's condition
+# ---------------------------------------------------------------------------
+
+FAILED_STATE = "failed"
+STATE_MAP_NOTE = "вручну: будь-який етап (з підтвердженням)"
+PAUSED_MAP_NOTE = "пауза: критерії стоять, після відновлення — нова спроба"
+
+
+def _pct(value: float | None) -> str:
+    return "—" if value is None else f"{value:.0%}"
+
+
+def _event(label: str, condition: str, auto: bool, forward: bool, open_: bool, now=None, progress=None) -> dict:
+    out = {"label": label, "condition": condition, "auto": auto, "tone": "forward" if forward else "back", "open": open_}
+    if now:
+        out["now"] = now
+    if progress:
+        out["progress"] = progress
+    return out
+
+
+def _arcs(events: list[tuple]) -> list[dict]:
+    """``[(from, to, event)]`` as arcs: one per ordered pair, the events of a pair on it in order."""
+    arcs: dict[tuple, dict] = {}
+    for src, dst, event in events:
+        arcs.setdefault((src, dst), {"from": src, "to": dst, "events": []})["events"].append(event)
+    return list(arcs.values())
+
+
+def stage_map(
+    spec: dict, days: list[Day], episodes: list[Episode], today: date, ladder: dict, attempt: dict, paused: bool = False
+) -> dict:
+    """The stage machine: its states, where the habit is and every move with its condition.
+
+    The thresholds come from the passport the way the criteria read them, and the
+    values of the moves out of the current state are measured on the attempt's
+    ``days`` and ``episodes``.  A failed formation is its own state: nothing leaves
+    it by itself.  A paused habit keeps its state, and no criterion moves it.
+    """
+    stage = spec.get("stage") or "planned"
+    failed = bool(attempt.get("failed_on"))
+    current = FAILED_STATE if failed else stage
+    level = int(ladder.get("current") or 1)
+
+    def live(src: str) -> bool:  # a move the criteria make by themselves can happen now
+        return current == src and not paused
+
+    stab = section(spec, "stabilization", DEFAULT_STABILIZATION)
+    window, need, need_rate = int(stab["window_days"]), int(stab["min_observed_days"]), float(stab["min_success_rate"])
+    progress = stage_progress(spec, days, episodes, today, failed) if current in ("formation", "stabilization") else None
+    ready = f"{progress['readiness']:.0%}" if progress else None
+    events: list[tuple] = []
+
+    start = spec.get("start_date")
+    start_day = date.fromisoformat(str(start)) if start else None
+    left = (start_day - today).days if start_day else None
+    events.append(
+        (
+            "planned",
+            "formation",
+            _event(
+                "старт",
+                f"дата ≥ {start_day:%d.%m.%Y}" if start_day else "настає дата початку",
+                True,
+                True,
+                live("planned"),
+                now=(f"ще {left} дн." if left and left > 0 else None) if current == "planned" else None,
+            ),
+        )
+    )
+
+    stats = rate(days, window, today)
+    measured = f"оцінено {stats['observed_days']} дн., успіх {_pct(stats['success_rate'])}"
+    events.append(
+        (
+            "formation",
+            "stabilization",
+            _event(
+                "закріплення",
+                f"за {window} дн.: оцінено ≥ {need} дн., успіх ≥ {need_rate:.0%}",
+                True,
+                True,
+                live("formation"),
+                now=measured if current == "formation" else None,
+                progress=ready if current == "formation" else None,
+            ),
+        )
+    )
+
+    limit = int(attempt.get("days") or formation_days(spec))
+    day, deadline = attempt.get("day"), attempt.get("deadline")
+    running = current == "formation" and day is not None
+    events.append(
+        (
+            "formation",
+            FAILED_STATE,
+            _event(
+                "термін",
+                f"{limit} дн. формування без закріплення",
+                True,
+                False,
+                live("formation"),
+                now=(f"день {day}/{limit}, до {date.fromisoformat(deadline):%d.%m}" if deadline else f"день {day}/{limit}")
+                if running
+                else None,
+                progress=f"{day}/{limit}" if running else None,
+            ),
+        )
+    )
+    if level <= 1:
+        events.append(
+            (FAILED_STATE, "formation", _event("нова спроба", "ваше рішення · рівень 1", False, True, current == FAILED_STATE))
+        )
+    else:
+        events.append(
+            (
+                FAILED_STATE,
+                "stabilization",
+                _event("рівень ↓", f"ваше рішення → стабілізація рівня {level - 1}", False, False, current == FAILED_STATE),
+            )
+        )
+
+    integ = section(spec, "integration", DEFAULT_INTEGRATION)
+    now = None
+    if current == "stabilization":
+        check = {c["key"]: c for c in integration_check(spec, days, episodes, today)["criteria"]}
+        recovery = check["recovery"]
+        now = (
+            f"оцінено {check['observed_days']['actual']} дн., успіх {_pct(check['success_rate']['actual'])}, "
+            f"відхилення {check['long_deviation']['actual']} дн., повернення "
+            + ("не перевірено" if recovery["status"] == "untested" else f"{recovery['actual']} дн.")
+        )
+    events.append(
+        (
+            "stabilization",
+            "integrated",
+            _event(
+                "інтеграція",
+                f"за {int(integ['window_days'])} дн.: оцінено ≥ {int(integ['min_observed_days'])} дн., "
+                f"успіх ≥ {float(integ['min_success_rate']):.0%}, відхилення ≤ {int(integ['max_deviation_days'])} дн., "
+                f"повернення після збою ≤ {int(integ['max_recovery_days'])} дн.",
+                True,
+                True,
+                live("stabilization"),
+                now=now,
+                progress=ready if current == "stabilization" else None,
+            ),
+        )
+    )
+    # Never above the promotion threshold, as in the recommendation.
+    drop = min(float(stab["drop_rate"]), need_rate)
+    events.append(
+        (
+            "stabilization",
+            "formation",
+            _event(
+                "спад",
+                f"за {window} дн.: оцінено ≥ {need} дн., успіх < {drop:.0%}",
+                True,
+                False,
+                live("stabilization"),
+                now=measured if current == "stabilization" else None,
+            ),
+        )
+    )
+
+    keep = section(spec, "maintenance", DEFAULT_MAINTENANCE)
+    now = None
+    if current == "integrated":
+        kept = rate(days, int(keep["window_days"]), today)
+        ongoing = next((e for e in episodes if e.confirmed is None), None)
+        now = f"відхилення {(today - ongoing.start).days if ongoing else 0} дн., успіх {_pct(kept['success_rate'])}"
+    events.append(
+        (
+            "integrated",
+            "stabilization",
+            _event(
+                "зрив",
+                f"відхилення > {int(keep['max_deviation_days'])} дн. або за {int(keep['window_days'])} дн. "
+                f"успіх < {float(keep['min_success_rate']):.0%} (оцінено ≥ {int(keep['min_observed_days'])} дн.)",
+                True,
+                False,
+                live("integrated"),
+                now=now,
+            ),
+        )
+    )
+
+    # The next rung starts formation again: by the streak from any active stage, by your decision from integration.
+    if ladder.get("auto") is True:
+        goal, streak = int(ladder["next_streak"]), int(ladder.get("streak") or 0)
+        for src in ("stabilization", "integrated", "formation"):
+            events.append(
+                (
+                    src,
+                    "formation",
+                    _event(
+                        "рівень ↑",
+                        f"серія {goal} дн. без зриву → рівень {level + 1}",
+                        True,
+                        True,
+                        live(src),
+                        now=f"серія {streak} дн." if current == src else None,
+                        progress=f"{streak}/{goal}" if current == src else None,
+                    ),
+                )
+            )
+    elif ladder.get("auto") is False:
+        events.append(
+            (
+                "integrated",
+                "formation",
+                _event(
+                    "рівень ↑",
+                    f"ваше рішення → рівень {level + 1}",
+                    False,
+                    True,
+                    current == "integrated" and bool(ladder.get("can_upgrade")),
+                ),
+            )
+        )
+
+    detail = None
+    if paused:
+        detail = PAUSE_DETAIL
+    elif running:
+        detail = f"день {day}/{limit}"
+    elif current == FAILED_STATE:
+        detail = f"з {date.fromisoformat(attempt['failed_on']):%d.%m}"
+    elif current == "planned" and start_day:
+        detail = f"з {start_day:%d.%m}"
+    return {
+        "current": current,
+        "detail": detail,
+        "paused": paused,
+        "states": [{"id": key, "label": STAGE_LABELS[key]} for key in STAGES] + [{"id": FAILED_STATE, "label": "Провал"}],
+        "transitions": _arcs(events),
+        "note": f"{STATE_MAP_NOTE}; {PAUSED_MAP_NOTE}" if paused else STATE_MAP_NOTE,
+    }
+
+
+def level_map(ladder: dict, stage: str | None, failed: bool, paused: bool = False, earned: int = 0) -> dict:
+    """The level machine: the rungs of the ladder and the moves between them.
+
+    A rung with ``streak_days`` is reached by itself after that streak, any
+    other by your decision once the habit is integrated; both start formation.
+    A step down is your decision: after a failed attempt it lands in
+    stabilization, otherwise the stage stays, or becomes integration when the
+    lower level was ``earned`` (the level the habit counts at).
+    """
+    current = int(ladder.get("current") or 1)
+    levels = ladder.get("levels") or []
+    events: list[tuple] = []
+    for number in range(1, len(levels)):
+        here = current == number
+        reach = levels[number].get("streak_days")  # the rung above this one
+        if reach is not None:
+            streak = int(ladder.get("streak") or 0)
+            event = _event(
+                f"серія {int(reach)} дн.",
+                f"{int(reach)} дн. без зриву поспіль → формування",
+                True,
+                True,
+                here and not failed and not paused and stage != "planned",
+                now=f"серія {streak} дн." if here else None,
+                progress=f"{streak}/{int(reach)}" if here else None,
+            )
+        else:
+            event = _event(
+                "підвищення",
+                "етап Інтегрована · ваше рішення → формування",
+                False,
+                True,
+                here and bool(ladder.get("can_upgrade")),
+                now=f"етап: {'провал спроби' if failed else STAGE_LABELS.get(stage or '', '')}" if here else None,
+            )
+        events.append((number, number + 1, event))
+    for number in range(len(levels), 1, -1):
+        here = current == number
+        now = None
+        if here:
+            if failed:
+                now = f"→ стабілізація рівня {number - 1}"
+            elif earned >= number - 1:
+                now = f"→ Інтегрована (рівень {number - 1} здобуто)"
+            else:
+                now = "етап не зміниться"
+        events.append((number, number - 1, _event("пониження", "ваше рішення", False, False, here, now=now)))
+    return {
+        "current": current,
+        "states": [{"id": entry["number"], "label": f"Рівень {entry['number']}"} for entry in levels],
+        "transitions": _arcs(events),
+        "note": None if len(levels) > 1 else "інших рівнів у паспорті немає",
+    }
+
+
 # Stages move by themselves; a version with this key set to true puts the habit
 # on its stage by hand.  Versions from before that lack the key, and there a
 # change of the stored stage was the hand-made move.

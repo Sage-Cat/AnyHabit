@@ -458,6 +458,8 @@ def _analyse(
     failed = bool(att and att.failed_on)
     paused = bool(spec.get(cv.PAUSED))
     shown = {k: v for k, v in spec.items() if k != cv.PAUSED}
+    ladder = cv.build_ladder(habit.kind, spec, stage, unit, att.streak if att else None, failed)
+    attempt = _attempt_out(data, stage, level)
 
     return {
         "id": habit.id,
@@ -470,9 +472,16 @@ def _analyse(
         "paused": paused,
         "passport": shown,
         "versions": [_version_out(v) for v in versions],
-        "ladder": cv.build_ladder(habit.kind, spec, stage, unit, att.streak if att else None, failed),
+        "ladder": ladder,
         "level_changes": data["level_log"],
-        "attempt": _attempt_out(data, stage, level),
+        "attempt": attempt,
+        # Both machines as graphs: where the habit is and what moves it, with each move's condition.
+        "machine": {
+            "stages": cv.stage_map(spec, seen_days, episodes, today, ladder, attempt, paused),
+            "levels": cv.level_map(ladder, stage, failed, paused, credit.credit if credit else 0),
+        }
+        if spec
+        else None,
         "rank_level": credit.credit if credit and not credit.paused else 0,
         # Every stage change, made by the criteria ("auto") or by hand.
         "stage_changes": [
