@@ -31,7 +31,7 @@ export const DAY_STATUS_STYLES = {
   invalid: 'bg-stone-400'
 };
 
-// Mirrors the backend's labels so the legend matches the tooltips.
+// Mirrors the backend's labels, as the legend and the pills show them; a tooltip says a success and a failure by icon.
 export const DAY_STATUS_LABELS = {
   success: 'Успіх',
   minimum: 'Мінімум',
@@ -68,6 +68,15 @@ export const dayStyle = (day) =>
 export const dayLabel = (day) => {
   const label = day?.status_label || DAY_STATUS_LABELS[day?.status] || day?.status;
   return day?.status === 'success' && day?.warning ? `${WARNING_LABEL}: ${day.warning}` : label;
+};
+
+export const SUCCESS_ICON = '✅';
+export const FAIL_ICON = '❌';
+
+/** A day's verdict in a tooltip: an icon for a clean success or a failure, words otherwise (`dayLabel` for screen readers). */
+export const dayTip = (day) => {
+  if (day?.status === 'fail') return FAIL_ICON;
+  return day?.status === 'success' && !day?.warning ? SUCCESS_ICON : dayLabel(day);
 };
 
 export const INPUT_CLASS =
@@ -128,7 +137,7 @@ export function dayStateCell(cell, amountText = '', kind = '') {
   }
   return {
     className: dayStyle(cell),
-    title: `${day} — ${dayLabel(cell)}${amountText ? ` · ${amountText}` : ''}`,
+    title: `${day} — ${dayTip(cell)}${amountText ? ` · ${amountText}` : ''}`,
     state: cell.status
   };
 }

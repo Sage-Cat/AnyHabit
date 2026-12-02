@@ -34,6 +34,7 @@ import {
   WARNING_STYLE,
   dayLabel,
   dayStyle,
+  dayTip,
   formatDay,
   formatDays,
   formatHabitDay,
@@ -123,12 +124,13 @@ function Calendar({ days, kind, onPick }) {
         ))}
         {days.map((day) => {
           const label = `${formatHabitDay(kind, day.date)} — ${dayLabel(day)}`;
+          const tip = `${formatHabitDay(kind, day.date)} — ${dayTip(day)}`;
           const [year, month, date] = day.date.split('-').map(Number);
           return (
             <button
               key={day.date}
               type="button"
-              title={label}
+              title={tip}
               aria-label={label}
               data-status={day.status}
               data-warning={day.warning ? 'true' : undefined}

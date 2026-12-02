@@ -3,7 +3,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { formatChartDate } from '../../../utils/labels';
 import { pluralCount } from '../../../utils/plural';
 import { habitColorMap } from '../../cultivation/habitColors';
-import { formatDay, formatPercent } from '../../cultivation/helpers';
+import { FAIL_ICON, SUCCESS_ICON, formatDay, formatPercent } from '../../cultivation/helpers';
 import { weekColumns } from '../../../utils/heatmap';
 import HeatmapGrid from '../../ui/HeatmapGrid';
 import { CHART_DAY_OPTIONS } from './helpers';
@@ -212,9 +212,9 @@ function HabitsHeatmap({ stats }) {
     }
     const shade = SHADES.find((item) => item.test(day.success_rate));
     const failed = day.counts.fail > 0;
-    const parts = [`успіх ${day.counts.success} з ${day.judged}`];
+    const parts = [`${SUCCESS_ICON} ${day.counts.success} з ${day.judged}`];
     if (day.counts.minimum) parts.push(`мінімум ${day.counts.minimum}`);
-    if (failed) parts.push(`порушень ${day.counts.fail}`);
+    if (failed) parts.push(`${FAIL_ICON} ${day.counts.fail}`);
     if (day.warnings) parts.push(`у допуску ${day.warnings}`);
     return {
       style: { backgroundColor: shade.colour, boxShadow: failed ? FAIL_RING : undefined },

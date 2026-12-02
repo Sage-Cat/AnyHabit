@@ -10,7 +10,7 @@ import {
   YAxis
 } from 'recharts';
 import DayStateLegend from '../cultivation/DayStateLegend';
-import { dayFill, dayLabel, formatHabitDay } from '../cultivation/helpers';
+import { dayFill, dayTip, formatHabitDay } from '../cultivation/helpers';
 import { formatNumber } from '../../utils/number';
 
 const DAYS = 30;
@@ -128,7 +128,7 @@ function DayTip({ active, payload, kind, scale, unit }) {
     <div className="rounded-xl border border-gray-100 bg-white px-3 py-2 text-xs shadow-sm">
       <p className="font-medium text-stone-800">{formatHabitDay(kind, day.date)}</p>
       {measure && <p className="text-stone-600">{measure}</p>}
-      <p className="text-stone-500">{dayLabel(day)}</p>
+      <p className="text-stone-500">{dayTip(day)}</p>
     </div>
   );
 }

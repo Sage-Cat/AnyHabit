@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react';
-import { DAY_STATUS_LABELS, STAGE_OPTIONS, dayLabel, dayStyle, formatDay } from './helpers';
+import { DAY_STATUS_LABELS, STAGE_OPTIONS, dayLabel, dayStyle, dayTip, formatDay } from './helpers';
 
 const STAGE_STYLES = {
   planned: 'bg-stone-100 text-stone-600',
@@ -81,13 +81,12 @@ export function StatusStrip({ days }) {
   return (
     <div className="flex flex-wrap gap-1" role="list" aria-label="Статуси останніх днів">
       {days.map((day) => {
-        const text = `${formatDay(day.date)} — ${dayLabel(day)}`;
         return (
           <span
             key={day.date}
             role="listitem"
-            title={text}
-            aria-label={text}
+            title={`${formatDay(day.date)} — ${dayTip(day)}`}
+            aria-label={`${formatDay(day.date)} — ${dayLabel(day)}`}
             className={`h-4 w-4 rounded-[4px] ${dayStyle(day)}`}
           />
         );

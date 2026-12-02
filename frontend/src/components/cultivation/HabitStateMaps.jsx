@@ -167,6 +167,9 @@ function arcTone(events) {
   return 'idle';
 }
 
+// A value keeps its sign, icon and unit on one line of a tooltip: «✅ ≥ 85%», «❌ → ✅ ≤ 2 дн.».
+const keepTogether = (text) => text.replace(/([\d%≥≤<>→✅❌—]) (?=[\d%≥≤<>→✅❌—]|дн\.)/gu, '$1\u00a0');
+
 const describe = (events) =>
   events.map((event) => `${event.label}: ${event.condition}${event.now ? `; зараз: ${event.now}` : ''}`).join('. ');
 
@@ -391,8 +394,8 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
                     {event.label}
                     {event.auto ? <span className="font-normal text-gray-500"> · авто</span> : null}
                   </p>
-                  <p>{event.condition}</p>
-                  {event.now && <p className="text-gray-500">зараз: {event.now}</p>}
+                  <p>{keepTogether(event.condition)}</p>
+                  {event.now && <p className="text-gray-500">зараз: {keepTogether(event.now)}</p>}
                 </div>
               ))}
             </Tip>

@@ -1307,6 +1307,10 @@ FAILED_STATE = "failed"
 STATE_MAP_NOTE = "вручну: будь-який етап (з підтвердженням)"
 PAUSED_MAP_NOTE = "пауза: критерії стоять; відновлення після повного дня паузи — нова спроба"
 PAUSED_FAILED_NOTE = "пауза: критерії стоять; провал лишається й після відновлення"
+# A condition names a successful and a failed day by icon, so a tooltip stays short.
+SUCCESS_ICON = "✅"
+FAIL_ICON = "❌"
+RETURN = f"{FAIL_ICON} → {SUCCESS_ICON}"  # back to success after a failure
 
 
 def _pct(value: float | None) -> str:
@@ -1389,14 +1393,14 @@ def stage_map(
     )
 
     stats = rate(days, window, today)
-    measured = f"оцінено {stats['observed_days']} дн., успіх {_pct(stats['success_rate'])}"
+    measured = f"оцінено {stats['observed_days']} дн., {SUCCESS_ICON} {_pct(stats['success_rate'])}"
     events.append(
         (
             "formation",
             "stabilization",
             _event(
                 "закріплення",
-                f"за {window} дн.: оцінено ≥ {need} дн., успіх ≥ {need_rate:.0%}",
+                f"за {window} дн.: оцінено ≥ {need} дн., {SUCCESS_ICON} ≥ {need_rate:.0%}",
                 True,
                 True,
                 live("formation"),
@@ -1455,9 +1459,9 @@ def stage_map(
         check = {c["key"]: c for c in integration_check(spec, days, episodes, today)["criteria"]}
         recovery = check["recovery"]
         now = (
-            f"оцінено {check['observed_days']['actual']} дн., успіх {_pct(check['success_rate']['actual'])}, "
-            f"відхилення {check['long_deviation']['actual']} дн., повернення "
-            + ("не перевірено (збою не було)" if recovery["status"] == "untested" else f"{recovery['actual']} дн.")
+            f"оцінено {check['observed_days']['actual']} дн., {SUCCESS_ICON} {_pct(check['success_rate']['actual'])}, "
+            f"відхилення {check['long_deviation']['actual']} дн., "
+            + (f"{FAIL_ICON} ще не було" if recovery["status"] == "untested" else f"{RETURN} {recovery['actual']} дн.")
         )
     events.append(
         (
@@ -1466,8 +1470,8 @@ def stage_map(
             _event(
                 "інтеграція",
                 f"за {int(integ['window_days'])} дн.: оцінено ≥ {int(integ['min_observed_days'])} дн., "
-                f"успіх ≥ {float(integ['min_success_rate']):.0%}, відхилення ≤ {int(integ['max_deviation_days'])} дн., "
-                f"був збій із поверненням ≤ {int(integ['max_recovery_days'])} дн.",
+                f"{SUCCESS_ICON} ≥ {float(integ['min_success_rate']):.0%}, "
+                f"відхилення ≤ {int(integ['max_deviation_days'])} дн., {RETURN} ≤ {int(integ['max_recovery_days'])} дн.",
                 True,
                 True,
                 live("stabilization"),
@@ -1484,7 +1488,7 @@ def stage_map(
             "formation",
             _event(
                 "спад",
-                f"за {window} дн.: оцінено ≥ {need} дн., успіх < {drop:.0%}",
+                f"за {window} дн.: оцінено ≥ {need} дн., {SUCCESS_ICON} < {drop:.0%}",
                 True,
                 False,
                 live("stabilization"),
@@ -1500,7 +1504,7 @@ def stage_map(
         ongoing = next((e for e in episodes if e.confirmed is None), None)
         now = (
             f"відхилення {(today - ongoing.start).days if ongoing else 0} дн., "
-            f"оцінено {kept['observed_days']} дн., успіх {_pct(kept['success_rate'])}"
+            f"оцінено {kept['observed_days']} дн., {SUCCESS_ICON} {_pct(kept['success_rate'])}"
         )
     events.append(
         (
@@ -1509,7 +1513,7 @@ def stage_map(
             _event(
                 "зрив",
                 f"відхилення > {int(keep['max_deviation_days'])} дн. або за {int(keep['window_days'])} дн. "
-                f"успіх < {float(keep['min_success_rate']):.0%} (оцінено ≥ {int(keep['min_observed_days'])} дн.)",
+                f"{SUCCESS_ICON} < {float(keep['min_success_rate']):.0%} (оцінено ≥ {int(keep['min_observed_days'])} дн.)",
                 True,
                 False,
                 live("integrated"),
