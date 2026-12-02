@@ -4,6 +4,8 @@ import { fetchHabitApi } from '../../services/cultivationApi';
 import { CARD_CLASS } from './helpers';
 
 const ARROW = 9;
+// Several events on one arc stand one under another, this far apart.
+const LINE = 13;
 // The width of one character of an arc's label, rounded up, to keep labels between the nodes.
 const CHAR_WIDTH = 5.6;
 
@@ -34,14 +36,16 @@ const STAGE_LAYOUT = {
   loopAngle: -2.25
 };
 
-/** The text an arc shows: its events, with the progress of those that can happen now. */
+/** The line an event takes on its arc, with its progress when it can happen now. */
 const eventText = (event) => `${event.label}${event.open && event.progress ? ` ${event.progress}` : ''}`;
-const arcText = (events) => events.map(eventText).join(' / ');
 
 /** The levels in a row, spaced so the longest label fits between two circles. */
 function levelLayout(graph) {
   const count = graph.states.length;
-  const longest = Math.max(0, ...graph.transitions.map((transition) => arcText(transition.events).length));
+  const longest = Math.max(
+    0,
+    ...graph.transitions.flatMap((transition) => transition.events.map((event) => eventText(event).length))
+  );
   const gap = Math.max(150, 64 + Math.ceil(longest * CHAR_WIDTH) + 20);
   const nodes = {};
   const bends = {};
@@ -79,21 +83,22 @@ function curveSpan(points) {
   return [Math.min(...ys), Math.max(...ys)];
 }
 
-/** The height a label's text takes above and below its baseline. */
-const labelSpan = (label) => [label.y - 11, label.y + 4];
+/** The height a label's lines take above the first baseline and below the last. */
+const labelSpan = (label, lines) => [label.y - 11, label.y + (lines - 1) * LINE + 4];
 
 const joinSpans = (...spans) => [Math.min(...spans.map((s) => s[0])), Math.max(...spans.map((s) => s[1]))];
 
-/** Where a label sits beside a point, on the side `[sx, sy]` points to. */
-function placeLabel(point, [sx, sy], gap = 8) {
+/** Where a label of `lines` lines sits beside a point, on the side `[sx, sy]` points to: `y` is its first baseline. */
+function placeLabel(point, [sx, sy], lines, gap = 8) {
   const x = point.x + sx * gap;
   const y = point.y + sy * gap;
-  if (Math.abs(sy) >= Math.abs(sx)) return { x, y: sy < 0 ? y - 3 : y + 10, anchor: 'middle' };
-  return { x, y: y + 4, anchor: sx > 0 ? 'start' : 'end' };
+  const extra = (lines - 1) * LINE;
+  if (Math.abs(sy) >= Math.abs(sx)) return { x, y: sy < 0 ? y - 3 - extra : y + 10, anchor: 'middle' };
+  return { x, y: y + 4 - extra / 2, anchor: sx > 0 ? 'start' : 'end' };
 }
 
-/** A quadratic arc from node `a` to node `b`, its arrowhead and its label. */
-function arcShape(a, b, bend, r) {
+/** A quadratic arc from node `a` to node `b`, its arrowhead and its label of `lines` lines. */
+function arcShape(a, b, bend, r, lines) {
   const [ux, uy] = unit(b.x - a.x, b.y - a.y);
   const [px, py] = [-uy, ux];
   const control = { x: (a.x + b.x) / 2 + px * bend, y: (a.y + b.y) / 2 + py * bend };
@@ -108,17 +113,17 @@ function arcShape(a, b, bend, r) {
     y: 0.25 * start.y + 0.5 * control.y + 0.25 * tip.y
   };
   const side = bend === 0 ? [0, -1] : [px * Math.sign(bend), py * Math.sign(bend)];
-  const label = placeLabel(middle, side);
+  const label = placeLabel(middle, side, lines);
   return {
     path: `M${start.x} ${start.y}Q${control.x} ${control.y} ${end.x} ${end.y}`,
     head: arrowHead(tip, tx, ty),
     label,
-    span: joinSpans(curveSpan([start, control, tip]), labelSpan(label))
+    span: joinSpans(curveSpan([start, control, tip]), labelSpan(label, lines))
   };
 }
 
 /** A move that leaves a state and comes back to it: a loop on the side `angle` points to. */
-function loopShape(a, r, angle) {
+function loopShape(a, r, angle, lines) {
   const at = (direction, distance) => ({
     x: a.x + Math.cos(direction) * distance,
     y: a.y + Math.sin(direction) * distance
@@ -136,12 +141,16 @@ function loopShape(a, r, angle) {
   // Beside the loop, on the side away from the node, so the text never crosses the line.
   const outward = Math.cos(angle) < 0 ? -1 : 1;
   const edge = outward < 0 ? Math.min(start.x, c1.x, c2.x, tip.x) : Math.max(start.x, c1.x, c2.x, tip.x);
-  const label = { x: (top.x + edge) / 2 + outward * 6, y: top.y + 4, anchor: outward < 0 ? 'end' : 'start' };
+  const label = {
+    x: (top.x + edge) / 2 + outward * 6,
+    y: top.y + 4 - ((lines - 1) * LINE) / 2,
+    anchor: outward < 0 ? 'end' : 'start'
+  };
   return {
     path: `M${start.x} ${start.y}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${end.x} ${end.y}`,
     head: arrowHead(tip, tx, ty),
     label,
-    span: joinSpans(curveSpan([start, c1, c2, tip]), labelSpan(label))
+    span: joinSpans(curveSpan([start, c1, c2, tip]), labelSpan(label, lines))
   };
 }
 
@@ -237,10 +246,11 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
     const a = nodes[transition.from];
     const b = nodes[transition.to];
     if (!a || !b) return null;
+    const lines = transition.events.length;
     const shape =
       transition.from === transition.to
-        ? loopShape(a, r, layout.loopAngle ?? -Math.PI / 2)
-        : arcShape(a, b, layout.bends[key] ?? 0, r);
+        ? loopShape(a, r, layout.loopAngle ?? -Math.PI / 2, lines)
+        : arcShape(a, b, layout.bends[key] ?? 0, r, lines);
     return { key, transition, shape };
   });
 
@@ -324,8 +334,12 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
                     data-anchor={key}
                   >
                     {transition.events.map((event, index) => (
-                      <tspan key={event.label} className={`is-${eventTone(event)}`}>
-                        {index > 0 ? ' / ' : ''}
+                      <tspan
+                        key={event.label}
+                        x={shape.label.x}
+                        dy={index > 0 ? LINE : undefined}
+                        className={`is-${eventTone(event)}`}
+                      >
                         {eventText(event)}
                       </tspan>
                     ))}
