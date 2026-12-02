@@ -624,6 +624,11 @@ try {
     .filter({ hasText: /^Виконано$/ })
     .waitFor();
   check('the slider at the goal makes the day done', (await focusDay()) === 'success');
+  check('the timer shows the share of the goal', (await timerCard.getByTestId('timer-percent').innerText()) === '100%');
+  check(
+    'the timer slider takes the width of the card',
+    (await timerSlider.boundingBox()).width >= (await timerCard.boundingBox()).width * 0.5
+  );
   await page.waitForFunction(
     () =>
       document
@@ -639,6 +644,7 @@ try {
   check('the timer fits the habit page on a phone', (await timerCard.boundingBox()).width <= 390);
   await Promise.all([timerPut(), timerSlider.press('Home')]);
   check('the slider moved back makes the day not done', (await focusDay()) === 'no_data');
+  check('the share is back to zero', (await timerCard.getByTestId('timer-percent').innerText()) === '0%');
   await page.setViewportSize({ width: 2560, height: 1300 });
 
   await page.evaluate(async ({ id }) => {
