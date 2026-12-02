@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatDay } from './helpers';
 import { rankEmblemUrl } from './rankEmblems';
 
@@ -75,10 +75,54 @@ function starsOf(count) {
 }
 const STARS = starsOf(90);
 
-function Sky() {
+// The scene's lines of text, and how far (px) beyond a star's edge they are kept clear of it.
+const TEXT_LINES = '.cs-head h2, .cs-head p, .cs-tower p, .cs-realm span';
+const STAR_CLEARANCE = 4;
+
+/**
+ * The stars that fall on a line of text, by index: they are hidden, so a star never reads
+ * as part of a letter.  Measured after layout and again whenever the scene changes size.
+ */
+function useStarsOverText(skyRef, watch) {
+  const [over, setOver] = useState('');
+  useLayoutEffect(() => {
+    const sky = skyRef.current;
+    const scene = sky?.closest('.cult-scheme');
+    if (!scene) return undefined;
+    const measure = () => {
+      const ctm = sky.getScreenCTM();
+      if (!ctm) return;
+      const lines = [...scene.querySelectorAll(TEXT_LINES)].flatMap((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return [...range.getClientRects()];
+      });
+      const hidden = STARS.flatMap((star, index) => {
+        const { x, y } = new DOMPoint(star.x, star.y).matrixTransform(ctm);
+        const reach = star.r * ctm.a + STAR_CLEARANCE;
+        const near = lines.some(
+          (line) => x > line.left - reach && x < line.right + reach && y > line.top - reach && y < line.bottom + reach
+        );
+        return near ? [index] : [];
+      });
+      setOver(hidden.join(' '));
+    };
+    measure();
+    document.fonts?.ready.then(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(scene);
+    return () => observer.disconnect();
+  }, [skyRef, watch]);
+  return useMemo(() => new Set(over.split(' ').filter(Boolean).map(Number)), [over]);
+}
+
+/** The night sky behind the tower; `watch` changes whenever the text over it may have moved. */
+function Sky({ watch }) {
   const id = useSvgId();
+  const ref = useRef(null);
+  const over = useStarsOverText(ref, watch);
   return (
-    <svg className="cs-sky" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <svg ref={ref} className="cs-sky" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
         <radialGradient id={`${id}-nebula`}>
           <stop offset="0" stopColor="#7c3aed" stopOpacity="0.32" />
@@ -100,7 +144,7 @@ function Sky() {
       </defs>
       <ellipse cx="260" cy="190" rx="330" ry="150" fill={`url(#${id}-nebula)`} />
       <ellipse cx="760" cy="330" rx="300" ry="170" fill={`url(#${id}-nebula2)`} />
-      {STARS.map((star) => (
+      {STARS.map((star, index) => (
         <circle
           key={`${star.x}-${star.y}`}
           cx={star.x}
@@ -109,6 +153,7 @@ function Sky() {
           fill="#f8fafc"
           opacity={star.opacity}
           className={`cs-star${star.twinkle ? ' is-twinkle' : ''}`}
+          visibility={over.has(index) ? 'hidden' : undefined}
           style={star.twinkle ? { animationDelay: `${star.delay}s` } : undefined}
         />
       ))}
@@ -331,7 +376,7 @@ function CultivationScheme({ rank }) {
   const here = realmOf(current);
   return (
     <section className="cult-scheme" aria-label="Схема культивації" data-testid="cultivation-scheme">
-      <Sky />
+      <Sky watch={rank} />
       <header className="cs-head">
         <div className="min-w-0">
           <h2 className="cs-kicker">Схема культивації</h2>
