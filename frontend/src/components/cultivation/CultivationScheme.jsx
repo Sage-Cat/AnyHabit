@@ -334,7 +334,7 @@ function CultivationScheme({ rank }) {
       <Sky />
       <header className="cs-head">
         <div className="min-w-0">
-          <h2 className="cs-kicker">Схема культивації · ви тут</h2>
+          <h2 className="cs-kicker">Схема культивації</h2>
           <p className="cs-title" data-testid="scheme-rank-name">
             {ladder[current].name}
           </p>
