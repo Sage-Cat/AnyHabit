@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { fetchHabitApi } from '../../services/cultivationApi';
 import { CARD_CLASS } from './helpers';
 
 const ARROW = 9;
+// The width of one character of an arc's label, rounded up, to keep labels between the nodes.
+const CHAR_WIDTH = 5.6;
 
 // The stages left to right, a failed formation below them; a bend bulges an arc to the left of its direction.
 const STAGE_LAYOUT = {
@@ -23,6 +26,7 @@ const STAGE_LAYOUT = {
     'stabilization>integrated': -22,
     'integrated>stabilization': -22,
     'integrated>formation': 150,
+    'formation>integrated': 160,
     'formation>failed': -28,
     'failed>formation': -28,
     'failed>stabilization': 80
@@ -30,8 +34,15 @@ const STAGE_LAYOUT = {
   loopAngle: -2.25
 };
 
-function levelLayout(count) {
-  const gap = 150;
+/** The text an arc shows: its events, with the progress of those that can happen now. */
+const eventText = (event) => `${event.label}${event.open && event.progress ? ` ${event.progress}` : ''}`;
+const arcText = (events) => events.map(eventText).join(' / ');
+
+/** The levels in a row, spaced so the longest label fits between two circles. */
+function levelLayout(graph) {
+  const count = graph.states.length;
+  const longest = Math.max(0, ...graph.transitions.map((transition) => arcText(transition.events).length));
+  const gap = Math.max(150, 64 + Math.ceil(longest * CHAR_WIDTH) + 20);
   const nodes = {};
   const bends = {};
   for (let number = 1; number <= count; number += 1) {
@@ -134,35 +145,71 @@ function loopShape(a, r, angle) {
   };
 }
 
-const eventTone = (event) => (event.open ? (event.tone === 'forward' ? 'go' : 'back') : 'idle');
+// Only a move the criteria make by themselves back down is a risk; a decision of yours that is open is a possibility.
+const eventTone = (event) => {
+  if (!event.open) return 'idle';
+  return event.tone === 'forward' || !event.auto ? 'go' : 'back';
+};
 
 function arcTone(events) {
-  if (events.some((event) => event.open && event.tone === 'forward')) return 'go';
-  if (events.some((event) => event.open)) return 'back';
+  const tones = events.map(eventTone);
+  if (tones.includes('go')) return 'go';
+  if (tones.includes('back')) return 'back';
   return 'idle';
 }
 
 const describe = (events) =>
   events.map((event) => `${event.label}: ${event.condition}${event.now ? `; зараз: ${event.now}` : ''}`).join('. ');
 
-function Tip({ at, width, top, height, children }) {
-  const share = at.x / width;
-  const shiftX = share < 0.22 ? '0%' : share > 0.78 ? '-100%' : '-50%';
-  const down = (at.y - top) / height;
-  const below = down < 0.45;
-  return (
+const MARGIN = 8;
+
+/**
+ * A tooltip beside the element `find(anchorKey)` returns: below it when it fits
+ * in the window, above it otherwise, and never past the window's edges. It is
+ * drawn on the page itself, so a map that scrolls sideways never cuts it off.
+ */
+function Tip({ anchorKey, find, children }) {
+  const box = useRef(null);
+  const place = useCallback(() => {
+    const tip = box.current;
+    const anchor = find(anchorKey);
+    if (!tip || !anchor) return;
+    const at = anchor.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = tip;
+    const fitsBelow = at.bottom + MARGIN + height <= window.innerHeight - MARGIN;
+    const fitsAbove = at.top - MARGIN - height >= MARGIN;
+    const below = fitsBelow || (!fitsAbove && window.innerHeight - at.bottom >= at.top);
+    const left = Math.min(
+      Math.max(at.left + at.width / 2 - width / 2, MARGIN),
+      Math.max(MARGIN, window.innerWidth - MARGIN - width)
+    );
+    tip.style.left = `${left}px`;
+    tip.style.top = `${below ? at.bottom + MARGIN : at.top - MARGIN - height}px`;
+    tip.style.visibility = 'visible';
+  }, [anchorKey, find]);
+
+  // After every render, since the text may change its size, and whenever the page or the map scrolls.
+  useLayoutEffect(place);
+  useEffect(() => {
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [place]);
+
+  return createPortal(
     <div
+      ref={box}
       role="tooltip"
       data-testid="state-tip"
-      className="pointer-events-none absolute z-20 w-max max-w-[18rem] rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-stone-700 shadow-lg"
-      style={{
-        left: `${share * 100}%`,
-        top: `${down * 100}%`,
-        transform: `translate(${shiftX}, ${below ? '14px' : 'calc(-100% - 12px)'})`
-      }}
+      className="pointer-events-none fixed z-50 w-max max-w-[18rem] rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-stone-700 shadow-lg"
+      style={{ left: 0, top: 0, visibility: 'hidden' }}
     >
       {children}
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -173,6 +220,8 @@ function Tip({ at, width, top, height, children }) {
 function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
   const [active, setActive] = useState(null);
   const scroller = useRef(null);
+  const picture = useRef(null);
+  const findAnchor = useCallback((key) => picture.current?.querySelector(`[data-anchor="${key}"]`), []);
   const { width, r, nodes } = layout;
   const currentX = nodes[graph.current]?.x;
 
@@ -227,8 +276,9 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
     <figure style={{ flex: `1 1 ${width}px`, maxWidth: width, minWidth: `min(100%, ${Math.round(width * 0.8)}px)` }}>
       <figcaption className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</figcaption>
       <div ref={scroller} className="overflow-x-auto">
-        <div className="relative" style={{ minWidth: Math.round(width * 0.8) }}>
+        <div style={{ minWidth: Math.round(width * 0.8) }}>
           <svg
+            ref={picture}
             viewBox={`0 ${viewTop} ${width} ${height}`}
             className="block h-auto w-full select-none"
             role="group"
@@ -266,12 +316,17 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
                   <path d={shape.path} className="sm-hit" />
                   <path d={shape.path} className="sm-line" />
                   <path d={shape.head} className="sm-head" />
-                  <text x={shape.label.x} y={shape.label.y} textAnchor={shape.label.anchor} className="sm-label">
+                  <text
+                    x={shape.label.x}
+                    y={shape.label.y}
+                    textAnchor={shape.label.anchor}
+                    className="sm-label"
+                    data-anchor={key}
+                  >
                     {transition.events.map((event, index) => (
                       <tspan key={event.label} className={`is-${eventTone(event)}`}>
                         {index > 0 ? ' / ' : ''}
-                        {event.label}
-                        {event.open && event.progress ? ` ${event.progress}` : ''}
+                        {eventText(event)}
                       </tspan>
                     ))}
                   </text>
@@ -300,6 +355,7 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
                     cy={at.y}
                     r={r}
                     className={`sm-node${isCurrent ? ' is-current' : ''} ${nodeClass?.(state, isCurrent) || ''}`}
+                    data-anchor={key}
                   />
                   <text x={at.x} y={detail ? at.y - 1 : at.y + 4} textAnchor="middle" className="sm-node-label">
                     {state.label}
@@ -314,7 +370,7 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
             })}
           </svg>
           {shown && (
-            <Tip at={shown.shape.label} width={width} top={viewTop} height={height}>
+            <Tip anchorKey={shown.key} find={findAnchor}>
               {shown.transition.events.map((event, index) => (
                 <div key={event.label} className={`space-y-0.5${index > 0 ? ' mt-2' : ''}`}>
                   <p className="font-semibold text-stone-900">
@@ -328,7 +384,7 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
             </Tip>
           )}
           {shownNode && nodes[shownNode] && (
-            <Tip at={{ x: nodes[shownNode].x, y: nodes[shownNode].y + r }} width={width} top={viewTop} height={height}>
+            <Tip anchorKey={active} find={findAnchor}>
               {(nodeTip?.(graph.states.find((state) => String(state.id) === shownNode)) || []).map((line) => (
                 <p key={line}>{line}</p>
               ))}
@@ -347,15 +403,20 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
  */
 export default function HabitStateMaps({ habit }) {
   const [full, setFull] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   // The habit object is new after every change, so the maps follow the stage shown above.
   useEffect(() => {
     let cancelled = false;
     fetchHabitApi(habit.id, 0)
       .then((data) => {
-        if (!cancelled) setFull(data);
+        if (cancelled) return;
+        setFull(data);
+        setFailed(false);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -395,6 +456,11 @@ export default function HabitStateMaps({ habit }) {
           </span>
         </p>
       </div>
+      {!machine && failed && (
+        <p className="text-sm text-gray-500" role="alert">
+          Не вдалося завантажити карти станів.
+        </p>
+      )}
       {machine && (
         <div className="flex flex-wrap gap-x-10 gap-y-6">
           <StateDiagram
@@ -411,7 +477,7 @@ export default function HabitStateMaps({ habit }) {
           />
           <StateDiagram
             graph={machine.levels}
-            layout={levelLayout(machine.levels.states.length)}
+            layout={levelLayout(machine.levels)}
             testId="state-map-levels"
             title="Розвиток"
             nodeTip={rungTip}
