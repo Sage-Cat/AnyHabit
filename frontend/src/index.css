@@ -627,20 +627,26 @@ body {
   flex: none;
 }
 
+/* The same light as the drawing's: a 2.5px core in a 10px glow, square at the ends so the joins stay even. */
 .cult-scheme .cs-fill {
   flex: 1 1 0;
   align-self: center;
-  width: 2.5px;
+  width: 10px;
 }
 
 .cult-scheme .cs-fill.is-lit,
 .cult-scheme .cs-fill.is-rise {
-  background: #fef3c7;
-  box-shadow: 0 0 0 3.75px rgba(251, 191, 36, 0.22);
+  --core: #fef3c7;
+  background: linear-gradient(
+    to right,
+    rgba(251, 191, 36, 0.22) 3.75px,
+    var(--core) 3.75px 6.25px,
+    rgba(251, 191, 36, 0.22) 6.25px
+  );
 }
 
 .cult-scheme .cs-fill.is-rise {
-  background: #fbbf24;
+  --core: #fbbf24;
 }
 
 .cult-scheme .cs-fill.is-dim {
@@ -689,7 +695,6 @@ body {
   stroke: #fbbf24;
   stroke-width: 10;
   stroke-opacity: 0.22;
-  stroke-linecap: round;
 }
 
 .cult-scheme .cs-beam.is-dim .cs-beam-core {
