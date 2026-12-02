@@ -592,11 +592,11 @@ body {
 }
 
 .cult-scheme .cs-realm {
+  position: relative;
   align-self: stretch;
   display: flex;
   justify-content: flex-end;
-  padding: 0.55rem 0.65rem 0 0;
-  border-right: 2px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  padding: 0.55rem 1.1rem 0 0;
   font-size: 0.66rem;
   letter-spacing: 0.16em;
   text-align: right;
@@ -604,14 +604,31 @@ body {
   color: var(--tone);
 }
 
+/* A realm's bracket, its ends turned towards the tiers it holds. */
+.cult-scheme .cs-realm::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--tone) 55%, transparent);
+}
+
 .cult-scheme .cs-realm.is-top {
   margin-top: 5px;
-  border-top-right-radius: 8px;
+}
+
+.cult-scheme .cs-realm.is-top::after {
+  border-top-left-radius: 8px;
 }
 
 .cult-scheme .cs-realm.is-bottom {
   margin-bottom: 5px;
-  border-bottom-right-radius: 8px;
+}
+
+.cult-scheme .cs-realm.is-bottom::after {
+  border-bottom-left-radius: 8px;
 }
 
 /* A tier's drawing fills its row: a row taller than the drawing carries the light on. */
