@@ -22,6 +22,27 @@ export const EMPTY_LAYOUTS = Object.keys(GRID_COLS).reduce((acc, breakpoint) => 
   return acc;
 }, {});
 
+export function removeTimerWidgetRows(widgets, layouts) {
+  const timerIds = new Set(
+    (Array.isArray(widgets) ? widgets : []).filter((item) => item?.type === 'cultivationTimers').map((item) => item.id)
+  );
+  if (timerIds.size === 0 || !layouts) return layouts;
+
+  return Object.fromEntries(
+    Object.entries(layouts).map(([breakpoint, items]) => {
+      if (!Array.isArray(items)) return [breakpoint, items];
+      const rest = items.filter((item) => item && !timerIds.has(item.i));
+      const timer = items.find(
+        (item) => item && timerIds.has(item.i) && item.x === 0 && item.y === 0 && item.w === GRID_COLS[breakpoint]
+      );
+      if (!timer || rest.length === 0) return [breakpoint, rest];
+
+      const offset = Math.max(0, Math.min(toSafeNumber(timer.h), ...rest.map((item) => toSafeNumber(item.y))));
+      return [breakpoint, rest.map((item) => ({ ...item, y: toSafeNumber(item.y) - offset }))];
+    })
+  );
+}
+
 export const buildLayoutItem = (widget, breakpoint, index) => {
   const definition = WIDGET_DEFINITIONS[widget.type] || WIDGET_DEFINITIONS.trackerOverview;
   const { defaultSize } = definition;

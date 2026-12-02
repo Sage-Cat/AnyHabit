@@ -93,11 +93,12 @@ export function useTrackerData(isAuthenticated, onError) {
   );
 
   const fetchHabitLogs = useCallback(
-    async (trackerId) => {
+    async (trackerId, signal) => {
       try {
-        setHabitLogs(await fetchHabitLogsApi(trackerId, { mineOnly: true }));
+        const logs = await fetchHabitLogsApi(trackerId, { mineOnly: true });
+        if (!signal?.aborted) setHabitLogs(logs);
       } catch (error) {
-        reportError(error);
+        if (!signal?.aborted) reportError(error);
       }
     },
     [reportError]
@@ -124,19 +125,26 @@ export function useTrackerData(isAuthenticated, onError) {
   }, [isAuthenticated, fetchTrackers, fetchGroups]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
-
-    if (selectedTrackerId) {
-      fetchJournals(selectedTrackerId);
-      fetchHabitLogs(selectedTrackerId);
-      setJournalFormData(DEFAULT_JOURNAL_FORM);
-    } else {
+    if (!isAuthenticated) return undefined;
+    if (!selectedTrackerId) {
       setJournals([]);
       setHabitLogs([]);
+      return undefined;
     }
+
+    const controller = new AbortController();
+    const refreshLogs = () => fetchHabitLogs(selectedTrackerId, controller.signal);
+    fetchJournals(selectedTrackerId);
+    refreshLogs();
+    setJournalFormData(DEFAULT_JOURNAL_FORM);
+    window.addEventListener('habits-changed', refreshLogs);
+    return () => {
+      controller.abort();
+      window.removeEventListener('habits-changed', refreshLogs);
+    };
     // journalSearch is applied by its own debounce below, not on tracker change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, selectedTrackerId]);
+  }, [isAuthenticated, selectedTrackerId, fetchHabitLogs]);
 
   // Debounce journal search so typing does not fire a request per keystroke.
   useEffect(() => {

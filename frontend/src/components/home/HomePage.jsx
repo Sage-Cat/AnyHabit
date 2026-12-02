@@ -11,7 +11,6 @@ import {
 import { fetchStatsApi } from '../../services/cultivationApi';
 import { HabitsChartWidget, HabitsHeatmapWidget, OverallStatsWidget } from './widgets/CultivationStatsWidgets';
 import { PendingHabitsWidget } from './widgets/PendingHabitsWidget';
-import { TimersWidget } from './widgets/TimersWidget';
 import { ApiExplorerWidget, EmbedWidget } from './widgets/DeveloperWidgets';
 import { ActivityFeedWidget, JournalFeedWidget, MoodTrendWidget, NotesWidget } from './widgets/FeedWidgets';
 import {
@@ -23,7 +22,14 @@ import {
   TrackerOverviewWidget
 } from './widgets/SummaryWidgets';
 import { HeatmapWidget, QuickLogWidget, TrackerSpotlightWidget } from './widgets/TrackerWidgets';
-import { EMPTY_LAYOUTS, GRID_BREAKPOINTS, GRID_COLS, appendWidgetToLayouts, ensureLayouts } from './widgets/layout';
+import {
+  EMPTY_LAYOUTS,
+  GRID_BREAKPOINTS,
+  GRID_COLS,
+  appendWidgetToLayouts,
+  ensureLayouts,
+  removeTimerWidgetRows
+} from './widgets/layout';
 import {
   ACTIVITY_WIDGET_TYPES,
   STATS_WIDGET_TYPES,
@@ -149,7 +155,7 @@ function HomePage() {
 
         const loadedWidgets = normalizeWidgets(response.widgets);
         setWidgets(loadedWidgets);
-        setLayouts(ensureLayouts(loadedWidgets, response.layouts));
+        setLayouts(ensureLayouts(loadedWidgets, removeTimerWidgetRows(response.widgets, response.layouts)));
       } catch (error) {
         console.error(error);
         if (cancelled) return;
@@ -574,8 +580,6 @@ function HomePage() {
                         {widget.type === 'cultivationChart' && (
                           <HabitsChartWidget stats={stats} isLoading={isLoadingStats} config={widget.config || {}} />
                         )}
-
-                        {widget.type === 'cultivationTimers' && <TimersWidget />}
 
                         {widget.type === 'cultivationPending' && <PendingHabitsWidget />}
 

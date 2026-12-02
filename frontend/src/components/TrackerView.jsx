@@ -1,5 +1,6 @@
 import { useAppState } from '../state/appState';
 import { useTrackerHabit } from '../hooks/useTrackerHabit';
+import HabitTimer from './cultivation/HabitTimer';
 import TrackerHabitCard from './cultivation/TrackerHabitCard';
 import JournalSection from './tracker/JournalSection';
 import TrackerCharts from './tracker/TrackerCharts';
@@ -71,6 +72,10 @@ function TrackerView() {
         />
 
         <TrackerHabitCard habit={trackerHabit} trackerDescription={selectedTracker.description} />
+        {trackerHabit?.kind === 'build' &&
+          trackerHabit.tracker?.id === selectedTracker.id &&
+          !trackerHabit.paused &&
+          !selectedTracker.archived_at && <HabitTimer key={trackerHabit.id} habitId={trackerHabit.id} />}
 
         <TrackerStats
           selectedTracker={selectedTracker}
