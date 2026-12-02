@@ -1552,7 +1552,7 @@ def main() -> int:
         arc(own, "formation", "stabilization")["events"][0]["condition"] == "за 28 дн.: оцінено ≥ 3 дн., успіх ≥ 75%"
         and arc(own, "formation", "failed")["events"][0]["condition"] == "28 дн. формування без закріплення"
         and arc(own, "stabilization", "integrated")["events"][0]["condition"]
-        == "за 56 дн.: оцінено ≥ 6 дн., успіх ≥ 75%, відхилення ≤ 21 дн., повернення після збою ≤ 14 дн."
+        == "за 56 дн.: оцінено ≥ 6 дн., успіх ≥ 75%, відхилення ≤ 21 дн., був збій із поверненням ≤ 14 дн."
         and arc(own, "integrated", "stabilization")["events"][0]["condition"]
         == "відхилення > 21 дн. або за 56 дн. успіх < 50% (оцінено ≥ 4 дн.)",
         json.dumps(own["transitions"], ensure_ascii=False)[:600],
@@ -1577,7 +1577,7 @@ def main() -> int:
         and arc(lost_up, "failed", "stabilization")["events"][0]
         == {
             "label": "рівень ↓",
-            "condition": "ваше рішення → стабілізація рівня 1",
+            "condition": "ваше рішення → Стабілізація рівня 1",
             "auto": False,
             "tone": "back",
             "open": True,
@@ -1615,7 +1615,7 @@ def main() -> int:
         "an integrated habit goes up a level by your decision, or slips back to stabilization",
         sorted(opened(kept)) == [("integrated", "formation", "рівень ↑"), ("integrated", "stabilization", "зрив")]
         and arc(kept, "integrated", "formation")["events"][0]["condition"] == "ваше рішення → рівень 2"
-        and arc(kept, "integrated", "stabilization")["events"][0]["now"] == "відхилення 0 дн., успіх —"
+        and arc(kept, "integrated", "stabilization")["events"][0]["now"] == "відхилення 0 дн., оцінено 0 дн., успіх —"
         and arc(kept, "formation", "formation") is None,
         str(opened(kept)),
     )
@@ -1650,8 +1650,41 @@ def main() -> int:
     check(
         "a step down says where it lands",
         arc(cv.level_map(second, "formation", False, earned=1), 2, 1)["events"][0]["now"] == "→ Інтегрована (рівень 1 здобуто)"
-        and arc(cv.level_map(second, "formation", False), 2, 1)["events"][0]["now"] == "етап не зміниться"
-        and arc(cv.level_map(upper, "formation", True), 2, 1)["events"][0]["now"] == "→ стабілізація рівня 1",
+        and arc(cv.level_map(second, "formation", False), 2, 1)["events"][0]["now"] == "етап той самий"
+        and arc(cv.level_map(upper, "formation", True), 2, 1)["events"][0]["now"] == "→ Стабілізація рівня 1",
+    )
+    climbed = cv.stage_map(SPEC, days, found, map_today, second, {"failed_on": None}, earned=1)
+    unearned = cv.stage_map(SPEC, days, found, map_today, second, {"failed_on": None})
+    step_down = arc(climbed, "formation", "integrated")
+    check(
+        "above level 1 a step down from formation or stabilization lands in integration once the level was earned",
+        [e["label"] for e in step_down["events"]] == ["рівень ↓"]
+        and step_down["events"][0]["condition"] == "ваше рішення · рівень 1 уже здобуто"
+        and step_down["events"][0]["open"]
+        and [e["label"] for e in arc(climbed, "stabilization", "integrated")["events"]] == ["інтеграція", "рівень ↓"]
+        and not arc(unearned, "formation", "integrated")["events"][0]["open"]
+        and arc(forming, "formation", "integrated") is None,
+        str(step_down),
+    )
+    untested = arc(by_streak, "stabilization", "integrated")["events"][0]
+    check(
+        "integration says it still needs a lapse and a return",
+        untested["now"].endswith("повернення не перевірено (збою не було)"),
+        untested["now"],
+    )
+    lost_held = cv.stage_map(SPEC, days, found, map_today, single, {"failed_on": failed_on}, paused=True)
+    check(
+        "a paused failed attempt stays failed after the resume",
+        "провал лишається" in lost_held["note"] and "нова спроба" in held["note"],
+        lost_held["note"],
+    )
+    undated = {**SPEC, "stage": "planned", "start_date": None}
+    no_date = cv.stage_map(undated, [], [], D0, cv.build_ladder("sleep", undated, "planned"), {"failed_on": None})
+    check(
+        "a planned habit without a start date starts only by hand",
+        arc(no_date, "planned", "formation")["events"][0]
+        == {"label": "старт", "condition": "без дати початку — вручну", "auto": False, "tone": "forward", "open": False},
+        str(arc(no_date, "planned", "formation")),
     )
     lonely = cv.level_map(single, "formation", False)
     check(

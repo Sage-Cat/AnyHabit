@@ -833,7 +833,7 @@ try {
   await maps.locator('[data-testid="state-arc"][data-from="formation"][data-to="stabilization"] .sm-hit').hover({
     force: true
   });
-  const stateTip = maps.getByTestId('state-tip');
+  const stateTip = page.getByTestId('state-tip');
   await stateTip.waitFor();
   const settleText = await stateTip.innerText();
   check(
@@ -849,6 +849,29 @@ try {
   check('the keyboard reaches an arrow and shows its condition', (await stateTip.innerText()).includes('термін'));
   await maps.locator('[data-testid="state-arc"][data-from="stabilization"][data-to="integrated"] text').click();
   check('a tap on an arrow shows its condition', (await stateTip.innerText()).includes('інтеграція'));
+  await page.mouse.move(5, 5);
+  await maps.locator('[data-testid="state-arc"][data-from="stabilization"][data-to="integrated"]').blur();
+  await stateTip.waitFor({ state: 'detached' });
+  // A rung's goal and tolerance open below the short level map: nothing may cut them off.
+  const rung = maps.locator('[data-testid="state-map-levels"] [data-testid="state-node"][data-state="1"]');
+  await rung.hover();
+  await stateTip.waitFor();
+  const rungFit = await page.evaluate(() => {
+    const tip = document.querySelector('[data-testid="state-tip"]').getBoundingClientRect();
+    const node = document
+      .querySelector('[data-testid="state-map-levels"] [data-testid="state-node"][data-state="1"] circle')
+      .getBoundingClientRect();
+    const inside = tip.top >= 0 && tip.left >= 0 && tip.bottom <= innerHeight && tip.right <= innerWidth;
+    const beside = tip.top >= node.bottom - 1 || tip.bottom <= node.top + 1;
+    return { inside, beside, height: tip.height };
+  });
+  check(
+    "a rung's tooltip is whole and beside its circle",
+    rungFit.inside && rungFit.beside && rungFit.height > 40 && (await stateTip.innerText()).includes('ціль: ≤ 18:00'),
+    JSON.stringify(rungFit)
+  );
+  await page.mouse.move(5, 5);
+  await stateTip.waitFor({ state: 'detached' });
   const wideViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 840 });
   const phoneFit = await page.evaluate(() => {
