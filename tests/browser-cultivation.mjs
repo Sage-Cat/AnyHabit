@@ -478,13 +478,14 @@ try {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         kind: 'build',
-        spec: { name: 'Фокус e2e', unit: 'хв', stage: 'formation', start_date: date, level: { min_amount: 2 } },
+        spec: { name: 'Фокус e2e', unit: 'хв', stage: 'formation', start_date: date, level: { min_amount: 2.5 } },
         reason: 'e2e timer',
         effective_from: date
       })
     });
     if (!created.ok) throw new Error(await created.text());
-    return { id: (await created.json()).id, date };
+    const habit = await created.json();
+    return { id: habit.id, trackerId: habit.tracker.id, date };
   });
 
   await page.evaluate(async (trackerId) => {
@@ -500,7 +501,15 @@ try {
       method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ widgets, layouts: {} })
+      body: JSON.stringify({
+        widgets,
+        layouts: {
+          lg: [
+            { i: 'e2e-timers', x: 0, y: 0, w: 12, h: 7 },
+            { i: 'e2e-stats', x: 0, y: 7, w: 12, h: 7 }
+          ]
+        }
+      })
     });
     if (!saved.ok) throw new Error(await saved.text());
   }, work.trackerId);
@@ -545,7 +554,21 @@ try {
       .locator('[data-testid="pending-habits"] button, [data-testid="pending-habits-empty"] button')
       .count()) === 0
   );
-  const timerCard = page.locator(`[data-testid="timer"][data-habit-id="${focusHabit.id}"]`);
+  check('the home page hides the old timer widget', (await page.locator('[data-testid="timer"]').count()) === 0);
+  await page.waitForFunction(async () => {
+    const layout = await (await fetch('/dashboard/home', { credentials: 'include' })).json();
+    return (
+      !layout.widgets.some((widget) => widget.type === 'cultivationTimers') &&
+      layout.layouts.lg.find((item) => item.i === 'e2e-stats')?.y === 0
+    );
+  });
+  const homeWidth = (await page.locator('[data-testid="home-content"]').boundingBox()).width;
+  check('home content is capped on a wide screen', homeWidth <= 1536, String(homeWidth));
+
+  await page.goto(`${BASE}/tracker/${focusHabit.trackerId}`, { waitUntil: 'networkidle' });
+  const timerCard = page.locator(
+    `[data-testid="tracker-content"] [data-testid="timer"][data-habit-id="${focusHabit.id}"]`
+  );
   await timerCard.waitFor({ timeout: 10000 });
   const focusDay = async () =>
     page.evaluate(async ({ id, date }) => {
@@ -571,22 +594,76 @@ try {
   await timerSlider.focus();
   const timerPut = () =>
     page.waitForResponse((response) => response.url().includes('/timer') && response.request().method() === 'PUT');
-  await Promise.all([timerPut(), timerSlider.press('End')]);
+  const originalBox = await timerCard.boundingBox();
+  const sliderBox = await timerSlider.boundingBox();
+  const sliderY = sliderBox.y + sliderBox.height / 2;
+  const sliderEndX = sliderBox.x + sliderBox.width - 2;
+  let sliderWrites = 0;
+  const countSliderWrites = (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith(`/habits/${focusHabit.id}/timer`)) sliderWrites += 1;
+  };
+  page.on('request', countSliderWrites);
+  await page.mouse.move(sliderBox.x + 8, sliderY);
+  await page.mouse.down();
+  await page.mouse.move(sliderEndX, sliderY, { steps: 12 });
+  await page.waitForTimeout(750);
+  check('a mouse drag only previews the value until release', sliderWrites === 0);
+  check(
+    'the timer card stays in place during the slider drag',
+    JSON.stringify(await timerCard.boundingBox()) === JSON.stringify(originalBox)
+  );
+  await page.mouse.move(sliderEndX, sliderY + 45, { steps: 6 });
+  const [dragResponse] = await Promise.all([timerPut(), page.mouse.up()]);
+  check(
+    'releasing outside saves the fractional goal exactly once',
+    dragResponse.ok() && sliderWrites === 1 && (await dragResponse.json()).logged_minutes === 2.5
+  );
+  page.off('request', countSliderWrites);
+  await timerCard
+    .getByTestId('timer-status')
+    .filter({ hasText: /^Виконано$/ })
+    .waitFor();
   check('the slider at the goal makes the day done', (await focusDay()) === 'success');
   await page.waitForFunction(
-    (id) =>
-      document.querySelector(`[data-testid="timer"][data-habit-id="${id}"] [data-testid="timer-status"]`)
-        ?.textContent === 'Виконано',
-    focusHabit.id
+    () =>
+      document
+        .querySelector('[role="progressbar"][aria-label="Прогрес за поточний період"]')
+        ?.getAttribute('aria-valuenow') === '100'
   );
+  check(
+    'the timer card stays in place after the drag',
+    JSON.stringify(await timerCard.boundingBox()) === JSON.stringify(originalBox)
+  );
+
+  await page.setViewportSize({ width: 390, height: 840 });
+  check('the timer fits the habit page on a phone', (await timerCard.boundingBox()).width <= 390);
   await Promise.all([timerPut(), timerSlider.press('Home')]);
   check('the slider moved back makes the day not done', (await focusDay()) === 'no_data');
+  await page.setViewportSize({ width: 2560, height: 1300 });
 
-  const homeWidth = (await page.locator('[data-testid="home-content"]').boundingBox()).width;
-  check('home content is capped on a wide screen', homeWidth <= 1536, String(homeWidth));
+  await page.evaluate(async ({ id }) => {
+    const response = await fetch(`/cultivation/habits/${id}/timer`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ minutes: 2.45 })
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }, focusHabit);
+  await page.reload({ waitUntil: 'networkidle' });
+  await timerCard.getByTestId('timer-toggle').click();
+  await timerCard
+    .getByTestId('timer-status')
+    .filter({ hasText: /^Виконано$/ })
+    .waitFor({ timeout: 12000 });
+  check(
+    'the habit timer stops at its goal automatically',
+    (await focusDay()) === 'success' && (await timerCard.getAttribute('data-running')) === 'false'
+  );
 
   await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="tracker-heatmap"]');
+  check('a yes/no habit has no timer', (await page.locator('[data-testid="timer"]').count()) === 0);
   const [history, heatmapCard] = await page
     .locator('[data-testid="tracker-charts"] > div')
     .evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
