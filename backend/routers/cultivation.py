@@ -460,6 +460,7 @@ def _analyse(
     shown = {k: v for k, v in spec.items() if k != cv.PAUSED}
     ladder = cv.build_ladder(habit.kind, spec, stage, unit, att.streak if att else None, failed)
     attempt = _attempt_out(data, stage, level)
+    earned = credit.credit if credit else 0  # the level a step down lands in integration on
 
     return {
         "id": habit.id,
@@ -477,8 +478,8 @@ def _analyse(
         "attempt": attempt,
         # Both machines as graphs: where the habit is and what moves it, with each move's condition.
         "machine": {
-            "stages": cv.stage_map(spec, seen_days, episodes, today, ladder, attempt, paused),
-            "levels": cv.level_map(ladder, stage, failed, paused, credit.credit if credit else 0),
+            "stages": cv.stage_map(spec, seen_days, episodes, today, ladder, attempt, paused, earned),
+            "levels": cv.level_map(ladder, stage, failed, paused, earned),
         }
         if spec
         else None,

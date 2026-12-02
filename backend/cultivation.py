@@ -1298,7 +1298,8 @@ def stage_readiness(
 
 FAILED_STATE = "failed"
 STATE_MAP_NOTE = "вручну: будь-який етап (з підтвердженням)"
-PAUSED_MAP_NOTE = "пауза: критерії стоять, після відновлення — нова спроба"
+PAUSED_MAP_NOTE = "пауза: критерії стоять; відновлення після повного дня паузи — нова спроба"
+PAUSED_FAILED_NOTE = "пауза: критерії стоять; провал лишається й після відновлення"
 
 
 def _pct(value: float | None) -> str:
@@ -1306,7 +1307,13 @@ def _pct(value: float | None) -> str:
 
 
 def _event(label: str, condition: str, auto: bool, forward: bool, open_: bool, now=None, progress=None) -> dict:
-    out = {"label": label, "condition": condition, "auto": auto, "tone": "forward" if forward else "back", "open": open_}
+    out = {
+        "label": label,
+        "condition": condition,
+        "auto": auto,
+        "tone": "forward" if forward else "back",
+        "open": open_,
+    }
     if now:
         out["now"] = now
     if progress:
@@ -1323,7 +1330,14 @@ def _arcs(events: list[tuple]) -> list[dict]:
 
 
 def stage_map(
-    spec: dict, days: list[Day], episodes: list[Episode], today: date, ladder: dict, attempt: dict, paused: bool = False
+    spec: dict,
+    days: list[Day],
+    episodes: list[Episode],
+    today: date,
+    ladder: dict,
+    attempt: dict,
+    paused: bool = False,
+    earned: int = 0,
 ) -> dict:
     """The stage machine: its states, where the habit is and every move with its condition.
 
@@ -1331,6 +1345,7 @@ def stage_map(
     values of the moves out of the current state are measured on the attempt's
     ``days`` and ``episodes``.  A failed formation is its own state: nothing leaves
     it by itself.  A paused habit keeps its state, and no criterion moves it.
+    ``earned`` is the level the habit counts at: a step down to it lands in integration.
     """
     stage = spec.get("stage") or "planned"
     failed = bool(attempt.get("failed_on"))
@@ -1342,7 +1357,9 @@ def stage_map(
 
     stab = section(spec, "stabilization", DEFAULT_STABILIZATION)
     window, need, need_rate = int(stab["window_days"]), int(stab["min_observed_days"]), float(stab["min_success_rate"])
-    progress = stage_progress(spec, days, episodes, today, failed) if current in ("formation", "stabilization") else None
+    progress = (
+        stage_progress(spec, days, episodes, today, failed) if current in ("formation", "stabilization") else None
+    )
     ready = f"{progress['readiness']:.0%}" if progress else None
     events: list[tuple] = []
 
@@ -1355,10 +1372,10 @@ def stage_map(
             "formation",
             _event(
                 "старт",
-                f"дата ≥ {start_day:%d.%m.%Y}" if start_day else "настає дата початку",
+                f"дата ≥ {start_day:%d.%m.%Y}" if start_day else "без дати початку — вручну",
+                start_day is not None,
                 True,
-                True,
-                live("planned"),
+                live("planned") and start_day is not None,
                 now=(f"ще {left} дн." if left and left > 0 else None) if current == "planned" else None,
             ),
         )
@@ -1395,7 +1412,11 @@ def stage_map(
                 True,
                 False,
                 live("formation"),
-                now=(f"день {day}/{limit}, до {date.fromisoformat(deadline):%d.%m}" if deadline else f"день {day}/{limit}")
+                now=(
+                    f"день {day}/{limit}, до {date.fromisoformat(deadline):%d.%m}"
+                    if deadline
+                    else f"день {day}/{limit}"
+                )
                 if running
                 else None,
                 progress=f"{day}/{limit}" if running else None,
@@ -1404,14 +1425,20 @@ def stage_map(
     )
     if level <= 1:
         events.append(
-            (FAILED_STATE, "formation", _event("нова спроба", "ваше рішення · рівень 1", False, True, current == FAILED_STATE))
+            (
+                FAILED_STATE,
+                "formation",
+                _event("нова спроба", "ваше рішення · рівень 1", False, True, current == FAILED_STATE),
+            )
         )
     else:
         events.append(
             (
                 FAILED_STATE,
                 "stabilization",
-                _event("рівень ↓", f"ваше рішення → стабілізація рівня {level - 1}", False, False, current == FAILED_STATE),
+                _event(
+                    "рівень ↓", f"ваше рішення → Стабілізація рівня {level - 1}", False, False, current == FAILED_STATE
+                ),
             )
         )
 
@@ -1423,7 +1450,7 @@ def stage_map(
         now = (
             f"оцінено {check['observed_days']['actual']} дн., успіх {_pct(check['success_rate']['actual'])}, "
             f"відхилення {check['long_deviation']['actual']} дн., повернення "
-            + ("не перевірено" if recovery["status"] == "untested" else f"{recovery['actual']} дн.")
+            + ("не перевірено (збою не було)" if recovery["status"] == "untested" else f"{recovery['actual']} дн.")
         )
     events.append(
         (
@@ -1433,7 +1460,7 @@ def stage_map(
                 "інтеграція",
                 f"за {int(integ['window_days'])} дн.: оцінено ≥ {int(integ['min_observed_days'])} дн., "
                 f"успіх ≥ {float(integ['min_success_rate']):.0%}, відхилення ≤ {int(integ['max_deviation_days'])} дн., "
-                f"повернення після збою ≤ {int(integ['max_recovery_days'])} дн.",
+                f"був збій із поверненням ≤ {int(integ['max_recovery_days'])} дн.",
                 True,
                 True,
                 live("stabilization"),
@@ -1464,7 +1491,10 @@ def stage_map(
     if current == "integrated":
         kept = rate(days, int(keep["window_days"]), today)
         ongoing = next((e for e in episodes if e.confirmed is None), None)
-        now = f"відхилення {(today - ongoing.start).days if ongoing else 0} дн., успіх {_pct(kept['success_rate'])}"
+        now = (
+            f"відхилення {(today - ongoing.start).days if ongoing else 0} дн., "
+            f"оцінено {kept['observed_days']} дн., успіх {_pct(kept['success_rate'])}"
+        )
     events.append(
         (
             "integrated",
@@ -1515,6 +1545,23 @@ def stage_map(
             )
         )
 
+    # A step down by your decision lands in integration once the level below was earned; otherwise the stage stays.
+    if level > 1:
+        for src in ("formation", "stabilization"):
+            events.append(
+                (
+                    src,
+                    "integrated",
+                    _event(
+                        "рівень ↓",
+                        f"ваше рішення · рівень {level - 1} уже здобуто",
+                        False,
+                        False,
+                        current == src and earned >= level - 1,
+                    ),
+                )
+            )
+
     detail = None
     if paused:
         detail = PAUSE_DETAIL
@@ -1528,9 +1575,10 @@ def stage_map(
         "current": current,
         "detail": detail,
         "paused": paused,
-        "states": [{"id": key, "label": STAGE_LABELS[key]} for key in STAGES] + [{"id": FAILED_STATE, "label": "Провал"}],
+        "states": [{"id": key, "label": STAGE_LABELS[key]} for key in STAGES]
+        + [{"id": FAILED_STATE, "label": "Провал"}],
         "transitions": _arcs(events),
-        "note": f"{STATE_MAP_NOTE}; {PAUSED_MAP_NOTE}" if paused else STATE_MAP_NOTE,
+        "note": f"{STATE_MAP_NOTE}; {PAUSED_FAILED_NOTE if failed else PAUSED_MAP_NOTE}" if paused else STATE_MAP_NOTE,
     }
 
 
@@ -1541,7 +1589,8 @@ def level_map(ladder: dict, stage: str | None, failed: bool, paused: bool = Fals
     other by your decision once the habit is integrated; both start formation.
     A step down is your decision: after a failed attempt it lands in
     stabilization, otherwise the stage stays, or becomes integration when the
-    lower level was ``earned`` (the level the habit counts at).
+    lower level was ``earned`` (the level the habit counts at).  Every move
+    between levels begins a new attempt.
     """
     current = int(ladder.get("current") or 1)
     levels = ladder.get("levels") or []
@@ -1575,12 +1624,14 @@ def level_map(ladder: dict, stage: str | None, failed: bool, paused: bool = Fals
         now = None
         if here:
             if failed:
-                now = f"→ стабілізація рівня {number - 1}"
+                now = f"→ Стабілізація рівня {number - 1}"
             elif earned >= number - 1:
                 now = f"→ Інтегрована (рівень {number - 1} здобуто)"
             else:
-                now = "етап не зміниться"
-        events.append((number, number - 1, _event("пониження", "ваше рішення", False, False, here, now=now)))
+                now = "етап той самий"
+        events.append(
+            (number, number - 1, _event("пониження", "ваше рішення · нова спроба", False, False, here, now=now))
+        )
     return {
         "current": current,
         "states": [{"id": entry["number"], "label": f"Рівень {entry['number']}"} for entry in levels],
