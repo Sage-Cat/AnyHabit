@@ -140,9 +140,13 @@ def test_timer_tools_reach_the_habit_timer(server):
     server.start_habit_timer(5)
     server.pause_habit_timer(5)
     server.set_habit_timer_total(5, 42.5)
+    server.confirm_habit_timer(5)
+    server.set_habit_timer_check(5, 20)
     assert server.calls == [
         ("GET", "/cultivation/timers", {}),
         ("POST", "/cultivation/habits/5/timer/start", {}),
         ("POST", "/cultivation/habits/5/timer/pause", {}),
         ("PUT", "/cultivation/habits/5/timer", {"json_body": {"minutes": 42.5}}),
+        ("POST", "/cultivation/habits/5/timer/confirm", {}),
+        ("PUT", "/cultivation/habits/5/timer/check", {"json_body": {"minutes": 20}}),
     ]

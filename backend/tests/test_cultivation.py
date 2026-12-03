@@ -1498,17 +1498,44 @@ def main() -> int:
     check(
         "a run below the goal keeps going",
         cv.timer_run_end(run_start, run_start + timedelta(minutes=10), 30, run_midnight)
-        == (run_start + timedelta(minutes=10), False),
+        == (run_start + timedelta(minutes=10), None),
     )
     check(
         "a run stops by itself at the goal",
         cv.timer_run_end(run_start, run_start + timedelta(hours=2), 30, run_midnight)
-        == (run_start + timedelta(minutes=30), True),
+        == (run_start + timedelta(minutes=30), "goal"),
     )
     late_start = datetime(2026, 11, 3, 23, 40, tzinfo=TZ)
     check(
         "a run never spills into the next day",
-        cv.timer_run_end(late_start, late_start + timedelta(hours=1), 30, run_midnight) == (run_midnight, True),
+        cv.timer_run_end(late_start, late_start + timedelta(hours=1), 30, run_midnight) == (run_midnight, "day"),
+    )
+    asked = run_start + timedelta(minutes=20)
+
+    def at(minutes: float) -> datetime:
+        return run_start + timedelta(minutes=minutes)
+
+    check(
+        "an unanswered presence check ends the run when it was asked",
+        cv.timer_run_end(run_start, at(20 + cv.CHECK_ANSWER_MINUTES), 60, run_midnight, asked) == (asked, "check")
+        and cv.timer_run_end(run_start, at(22), 60, run_midnight, asked) == (at(22), None),
+    )
+    check(
+        "a goal reached while the check waits for its answer does not end the run yet",
+        cv.timer_run_end(run_start, at(23), 21, run_midnight, asked) == (at(21), None)
+        and cv.timer_run_end(run_start, at(40), 21, run_midnight, asked) == (asked, "check"),
+    )
+    late_check = run_midnight - timedelta(minutes=2)
+    check(
+        "a check still waiting at midnight ends the run when it was asked",
+        cv.timer_run_end(late_start, run_midnight + timedelta(minutes=1), 60, run_midnight, late_check)
+        == (late_check, "check"),
+    )
+    check(
+        "the goal and midnight come before a later check",
+        cv.timer_run_end(run_start, at(40), 15, run_midnight, asked) == (at(15), "goal")
+        and cv.timer_run_end(late_start, late_start + timedelta(hours=1), 60, run_midnight, run_midnight)
+        == (run_midnight, "day"),
     )
 
     print("\n[4f] State maps")
@@ -3502,6 +3529,18 @@ def main() -> int:
                 row.started_at = moment.astimezone(ZoneInfo("UTC"))  # SQLite keeps the wall time as given
                 session.commit()
 
+        def set_confirmed(habit_id: int, moment: datetime) -> None:
+            with SessionLocal() as session:
+                row = session.query(db_models.CultivationTimer).filter_by(habit_id=habit_id).one()
+                row.confirmed_at = moment.astimezone(ZoneInfo("UTC"))
+                session.commit()
+
+        def set_missed(habit_id: int, moment: datetime) -> None:
+            with SessionLocal() as session:
+                row = session.query(db_models.CultivationTimer).filter_by(habit_id=habit_id).one()
+                row.missed_at = moment.astimezone(ZoneInfo("UTC"))
+                session.commit()
+
         def timer_of(habit_id: int) -> dict:
             return next((t for t in timed.get("/cultivation/timers").json() if t["habit_id"] == habit_id), {})
 
@@ -3691,6 +3730,126 @@ def main() -> int:
                 and [round(log["amount"]) for log in stopped_logs] == [5]
                 and timed.get(f"/cultivation/habits/{stopped['id']}/timer").json()["running"] is False,
                 f"{shelved_logs} {stopped_logs}",
+            )
+
+            def checked_habit(name: str, goal: float) -> dict:
+                habit = timed_habit(name, "хв", goal, t_today)
+                timed.put(f"/cultivation/habits/{habit['id']}/timer/check", json={"minutes": 20})
+                timed.post(f"/cultivation/habits/{habit['id']}/timer/start")
+                return habit
+
+            def minutes_until(moment: str | None) -> float:
+                return (datetime.fromisoformat(moment) - datetime.now(ZoneInfo("UTC"))).total_seconds() / 60
+
+            plain = timed_habit("Unchecked", "хв", 120, t_today)
+            check(
+                "the presence check is off until it is set, and only 5–240 minutes",
+                timed.get(f"/cultivation/habits/{plain['id']}/timer").json()["check_minutes"] is None
+                and timed.put(f"/cultivation/habits/{plain['id']}/timer/check", json={"minutes": 3}).status_code
+                == 422
+                and timed.put(f"/cultivation/habits/{pages['id']}/timer/check", json={"minutes": 20}).status_code
+                == 400
+                and timed.put(f"/cultivation/habits/{plain['id']}/timer/check", json={"minutes": 30}).json()[
+                    "check_minutes"
+                ]
+                == 30
+                and timed.put(f"/cultivation/habits/{plain['id']}/timer/check", json={"minutes": None}).json()[
+                    "check_minutes"
+                ]
+                is None,
+            )
+            absent = checked_habit("Absent", 120)
+            fresh = timer_of(absent["id"])
+            check(
+                "a started run asks a full interval later",
+                fresh.get("running") is True and 19 < minutes_until(fresh.get("check_at")) <= 20,
+                str(fresh),
+            )
+            set_started(absent["id"], datetime.now(TZ) - timedelta(minutes=30))
+            lapsed = timer_of(absent["id"])
+            check(
+                "an unanswered check stops the run and counts it only up to the question",
+                lapsed.get("running") is False
+                and abs(lapsed.get("logged_minutes", 0) - 20) < 0.01
+                and -11 < minutes_until(lapsed.get("missed_at")) < -9,
+                str(lapsed),
+            )
+            check(
+                "a late answer brings no time back",
+                timed.post(f"/cultivation/habits/{absent['id']}/timer/confirm").status_code == 409
+                and abs(timer_of(absent["id"]).get("logged_minutes", 0) - 20) < 0.01,
+            )
+            restarted = timed.post(f"/cultivation/habits/{absent['id']}/timer/start").json()
+            check(
+                "a new start forgets the missed check",
+                restarted["running"] is True and restarted["missed_at"] is None,
+                str(restarted),
+            )
+
+            present = checked_habit("Present", 120)
+            set_started(present["id"], datetime.now(TZ) - timedelta(minutes=22))
+            waiting = timer_of(present["id"])
+            answered = timed.post(f"/cultivation/habits/{present['id']}/timer/confirm").json()
+            check(
+                "a check waits for its answer, and the answer moves the next one a full interval on",
+                waiting.get("running") is True
+                and minutes_until(waiting.get("check_at")) < 0 < minutes_until(waiting.get("check_answer_by"))
+                and answered["running"] is True
+                and 19 < minutes_until(answered["check_at"]) <= 20,
+                f"{waiting} {answered}",
+            )
+            set_started(present["id"], datetime.now(TZ) - timedelta(minutes=50))
+            set_confirmed(present["id"], datetime.now(TZ) - timedelta(minutes=27))
+            after_answer = timer_of(present["id"])
+            check(
+                "after an answer the run counts up to the next unanswered question",
+                after_answer.get("running") is False and abs(after_answer.get("logged_minutes", 0) - 43) < 0.05,
+                str(after_answer),
+            )
+
+            forced = checked_habit("Forced", 120)
+            set_started(forced["id"], datetime.now(TZ) - timedelta(minutes=40))
+            forced_pause = timed.post(f"/cultivation/habits/{forced['id']}/timer/pause").json()
+            check(
+                "a pause after an unanswered check counts only up to the question",
+                abs(forced_pause["logged_minutes"] - 20) < 0.01 and forced_pause["missed_at"] is not None,
+                str(forced_pause),
+            )
+            set_missed(forced["id"], datetime.now(TZ) - timedelta(days=1))
+            yesterday_missed = timer_of(forced["id"])
+            set_missed(forced["id"], datetime.now(TZ) - timedelta(minutes=1))
+            by_hand = timed.put(f"/cultivation/habits/{forced['id']}/timer", json={"minutes": 25}).json()
+            check(
+                "a missed check is shown only on its day and until the total is set by hand",
+                yesterday_missed.get("missed_at") is None and by_hand["missed_at"] is None,
+                f"{yesterday_missed} {by_hand}",
+            )
+
+            held = checked_habit("Held", 21)
+            set_started(held["id"], datetime.now(TZ) - timedelta(minutes=22))
+            held_waiting = timer_of(held["id"])
+            held_answered = timed.post(f"/cultivation/habits/{held['id']}/timer/confirm").json()
+            check(
+                "a goal passed while the check waited ends the run at the goal once answered",
+                held_waiting.get("running") is True
+                and held_answered["running"] is False
+                and held_answered["logged_minutes"] == 21
+                and held_answered["done"] is True,
+                f"{held_waiting} {held_answered}",
+            )
+
+            short = checked_habit("Short", 15)
+            short_fresh = timer_of(short["id"])
+            set_started(short["id"], datetime.now(TZ) - timedelta(minutes=30))
+            short_done = timer_of(short["id"])
+            check(
+                "a goal reached before the check ends the run without asking",
+                short_fresh.get("check_at") is None
+                and short_done.get("running") is False
+                and short_done.get("logged_minutes") == 15
+                and short_done.get("done") is True
+                and short_done.get("missed_at") is None,
+                f"{short_fresh} {short_done}",
             )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

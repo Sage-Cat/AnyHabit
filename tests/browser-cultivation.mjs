@@ -691,6 +691,125 @@ try {
     (await focusDay()) === 'success' && (await timerCard.getAttribute('data-running')) === 'false'
   );
 
+  // Presence check: the setting is saved on the habit's timer; the question, its desktop
+  // notification and the stopped run are checked on a stubbed timer list.
+  const [checkResponse] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith(`/habits/${focusHabit.id}/timer/check`)),
+    timerCard.getByTestId('timer-check').selectOption('20')
+  ]);
+  check(
+    'the timer card sets how often to ask whether the user still works',
+    checkResponse.ok() &&
+      (await checkResponse.json()).check_minutes === 20 &&
+      (await timerCard.getByTestId('timer-check').inputValue()) === '20'
+  );
+  await page.addInitScript(() => {
+    window.__notices = [];
+    window.Notification = class {
+      static permission = 'granted';
+      static requestPermission() {
+        return Promise.resolve('granted');
+      }
+      constructor(title, options = {}) {
+        Object.assign(this, { title, ...options, closed: false });
+        window.__notices.push(this);
+      }
+      close() {
+        this.closed = true;
+      }
+    };
+  });
+  const askedId = 9101;
+  const minutesFromNow = (minutes) => new Date(Date.now() + minutes * 60000).toISOString();
+  const stubTimer = (fields) => ({
+    habit_id: askedId,
+    name: 'Глибока робота e2e',
+    unit: 'хв',
+    date: focusHabit.date,
+    goal_minutes: 120,
+    logged_minutes: 10,
+    running: true,
+    started_at: minutesFromNow(-21),
+    elapsed_seconds: 21 * 60,
+    done: false,
+    paused_habit: false,
+    check_minutes: 20,
+    check_at: minutesFromNow(-1),
+    check_answer_by: minutesFromNow(4),
+    missed_at: null,
+    ...fields
+  });
+  let stubbed = [stubTimer({})];
+  const answers = [];
+  await page.route('**/cultivation/timers', (route) => route.fulfill({ json: stubbed }));
+  await page.route(`**/cultivation/habits/${askedId}/timer/**`, (route) => {
+    answers.push(new URL(route.request().url()).pathname.split('/').pop());
+    stubbed = [stubTimer({ check_at: minutesFromNow(20), check_answer_by: minutesFromNow(25) })];
+    return route.fulfill({ json: stubbed[0] });
+  });
+  await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
+  const prompt = page.locator(`[data-testid="presence-check"][data-habit-id="${askedId}"]`);
+  await prompt.waitFor({ timeout: 10000 });
+  const notices = () =>
+    page.evaluate(() => window.__notices.map(({ title, body, closed }) => ({ title, body, closed })));
+  check(
+    'a due question is asked on any page, in the tab title and as a desktop notification',
+    (await prompt.innerText()).includes('Глибока робота e2e') &&
+      (await page.title()).startsWith('Ви ще працюєте?') &&
+      (await notices()).length === 1 &&
+      (await notices())[0].body.includes('Глибока робота e2e'),
+    JSON.stringify(await notices())
+  );
+  await page.evaluate(() => window.__notices[0].onclick());
+  await prompt.waitFor({ state: 'detached', timeout: 5000 });
+  check(
+    'a click on the notification answers the question',
+    answers.join() === 'confirm' && (await notices())[0].closed && !(await page.title()).startsWith('Ви ще'),
+    `${answers} ${await page.title()}`
+  );
+  stubbed = [stubTimer({})];
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('timers-changed', { detail: {} })));
+  await prompt.waitFor({ timeout: 5000 });
+  await prompt.getByTestId('presence-stop').click();
+  await prompt.waitFor({ state: 'detached', timeout: 5000 });
+  check('the user can stop the timer from the question', answers.join() === 'confirm,pause', String(answers));
+  stubbed = [stubTimer({})];
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('timers-changed', { detail: {} })));
+  await prompt.waitFor({ timeout: 5000 });
+  const missedAt = minutesFromNow(-1);
+  stubbed = [stubTimer({ running: false, check_at: null, check_answer_by: null, missed_at: missedAt })];
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('timers-changed', { detail: {} })));
+  await prompt.waitFor({ state: 'detached', timeout: 5000 });
+  const stoppedToast = page.locator('.app-toast', { hasText: 'Таймер «Глибока робота e2e» зупинено' });
+  await stoppedToast.waitFor({ timeout: 5000 });
+  check(
+    'a run stopped for want of an answer is reported once, in the app and on the desktop',
+    (await notices()).filter((notice) => notice.title === 'Таймер зупинено').length === 1,
+    JSON.stringify(await notices())
+  );
+  await page.unroute(`**/cultivation/habits/${askedId}/timer/**`);
+  stubbed = [
+    stubTimer({ habit_id: focusHabit.id, running: false, check_at: null, check_answer_by: null, missed_at: missedAt })
+  ];
+  await page.goto(`${BASE}/tracker/${focusHabit.trackerId}`, { waitUntil: 'networkidle' });
+  await timerCard.waitFor({ timeout: 10000 });
+  check(
+    'the timer card says the run stopped without an answer',
+    (await timerCard.getByTestId('timer-check-status').innerText()).includes('не підтвердили'),
+    await timerCard.getByTestId('timer-check-status').innerText()
+  );
+  await stoppedToast.waitFor({ timeout: 5000 });
+  const reportedOnce = (await notices()).filter((notice) => notice.title === 'Таймер зупинено').length;
+  await page.reload({ waitUntil: 'networkidle' });
+  await timerCard.waitFor({ timeout: 10000 });
+  await page.waitForTimeout(500);
+  check(
+    'a run stopped while no page asked is reported too, and only once',
+    reportedOnce === 1 && (await notices()).filter((notice) => notice.title === 'Таймер зупинено').length === 0,
+    JSON.stringify(await notices())
+  );
+  await page.unroute('**/cultivation/timers');
+
   await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="tracker-heatmap"]');
   check('a yes/no habit has no timer', (await page.locator('[data-testid="timer"]').count()) === 0);
