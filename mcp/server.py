@@ -723,6 +723,25 @@ def set_habit_timer_total(habit_id: int, minutes: float) -> dict[str, Any]:
 
 
 @mcp.tool()
+def confirm_habit_timer(habit_id: int) -> dict[str, Any]:
+    """Answer the timer's presence check: the user still works (only when the user says so now).
+
+    The next check comes a full interval later. A check left unanswered past check_answer_by has
+    already stopped the run at check_at; the answer then fails and brings no time back.
+    """
+    return api.post(f"/cultivation/habits/{habit_id}/timer/confirm")
+
+
+@mcp.tool()
+def set_habit_timer_check(habit_id: int, minutes: int | None) -> dict[str, Any]:
+    """Make a running timer ask every `minutes` (5–240) whether the user still works; None turns it off.
+
+    Unanswered for a few minutes, the check stops the run and counts it only up to the question.
+    """
+    return api.put(f"/cultivation/habits/{habit_id}/timer/check", json_body={"minutes": minutes})
+
+
+@mcp.tool()
 def start_minimum_mode(
     habit_id: int, reason: str, user_confirmed: bool, start_date: str | None = None
 ) -> dict[str, Any]:
