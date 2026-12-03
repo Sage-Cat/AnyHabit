@@ -58,45 +58,39 @@ try {
   await page.getByLabel('Сон до, год').fill('9');
   await page.getByRole('button', { name: 'Створити', exact: true }).click();
   await page.waitForSelector('text=Звичку додано до культивації', { timeout: 10000 });
-  const row = page.locator('[data-testid="readiness-now"] [data-testid="readiness-row"]', { hasText: habitName });
+  const row = page.locator('[data-testid="habit-pagoda"] [data-testid="pagoda-habit"]', { hasText: habitName });
   await row.waitFor({ timeout: 10000 });
-  check('new habit shows up in the readiness list', true);
-  const rowText = await row.innerText();
+  check('new habit shows up in the pagoda', true);
+  const place = await row.evaluate((element) => ({
+    floor: element.closest('[data-testid="pagoda-floor"]')?.dataset.floor,
+    chamber: element.closest('[data-testid="pagoda-chamber"]')?.dataset.stage,
+    percent: element.querySelector('[data-testid="pagoda-percent"]')?.textContent
+  }));
   check(
-    'readiness row shows the stage and the next one',
-    rowText.includes('Формування') && rowText.includes('Стабілізація'),
-    rowText
+    'a new habit sits on the first floor, in the formation tier',
+    place.floor === '1' && place.chamber === 'formation',
+    JSON.stringify(place)
   );
+  check('its token shows the readiness in percent', /^\d{1,2}%$/.test(place.percent || ''), place.percent);
+  const floorOrder = await page
+    .locator('[data-testid="pagoda-floor"]')
+    .evaluateAll((items) => items.map((item) => item.dataset.floor).join(','));
+  check('the pagoda has five floors, the fifth on top', floorOrder === '5,4,3,2,1', floorOrder);
+  const topPlaque = await page.locator('[data-testid="pagoda-floor"][data-floor="5"] .pg-plaque').innerText();
+  check('with no habit above level 5 the top floor is just «Рівень 5»', topPlaque.trim() === 'Рівень 5', topPlaque);
   check(
     'the active habit cards are gone',
     (await page.locator('[data-testid="habit-card"]').count()) === 0 &&
       (await page.locator('[data-testid="active-habits"]').count()) === 0
   );
   check(
-    'progress chart breakthrough-history renders',
-    (await page.locator('[data-testid="breakthrough-history"]').count()) === 1
+    'the progress section, its charts and the readiness list are gone',
+    (await page
+      .locator(
+        '[data-testid="cultivation-progress"], [data-testid="breakthrough-history"], [data-testid="readiness-now"], [aria-label="Період"]'
+      )
+      .count()) === 0 && !(await page.locator('main, body').first().innerText()).includes('Прогрес культивації')
   );
-  await page.waitForSelector('[data-testid="breakthrough-history"] .recharts-yAxis', { state: 'attached' });
-  const pathAxis = await page
-    .locator('[data-testid="breakthrough-history"] svg.recharts-surface')
-    .first()
-    .textContent();
-  check(
-    'habit lines climb a scale of stages, not percent',
-    ['Запланована', 'Формування', 'Стабілізація', 'Інтегрована'].every((label) => pathAxis.includes(label)),
-    pathAxis
-  );
-  check(
-    'the stage paths and the setbacks chart are gone',
-    (await page.locator('[data-testid="stage-paths"], [data-testid="deviations-chart"]').count()) === 0
-  );
-  await page.getByRole('button', { name: 'Рік', exact: true }).click();
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('[aria-label="Період"] button')].some(
-      (b) => b.textContent === 'Рік' && b.getAttribute('aria-pressed') === 'true'
-    )
-  );
-  check('progress period can be switched', (await page.locator('[data-testid="breakthrough-history"]').count()) === 1);
   const practiceRank = page.locator('[data-testid="rank-card"]');
   const percent = practiceRank.locator('[data-testid="breakthrough-percent"]');
   await percent.waitFor({ timeout: 10000 });
@@ -364,8 +358,8 @@ try {
   await page.waitForSelector('text=Звичку архівовано', { timeout: 10000 });
   await page.waitForSelector('[data-testid="rank-name"]');
   check(
-    'archived habit leaves the progress lists',
-    (await page.locator('[data-testid="readiness-row"]', { hasText: habitName }).count()) === 0
+    'archived habit leaves the pagoda',
+    (await page.locator('[data-testid="pagoda-habit"]', { hasText: habitName }).count()) === 0
   );
   await page.goto(`${BASE}/practice/${habitId}`, { waitUntil: 'networkidle' });
   await header.locator('text=в архіві').waitFor({ timeout: 10000 });
@@ -1328,10 +1322,10 @@ try {
   check('the habit page shows the paused badge', (await page.locator('[data-testid="habit-paused"]').count()) >= 1);
   check('the habit page explains the pause', (await page.locator('[data-testid="habit-paused-note"]').count()) === 1);
   await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
-  const pausedCard = page.locator('[data-testid="readiness-row"]', { hasText: pausedName });
+  const pausedCard = page.locator('[data-testid="pagoda-habit"]', { hasText: pausedName });
   await pausedCard.first().waitFor({ timeout: 10000 });
   check(
-    'the practice list marks the paused habit',
+    'the pagoda marks the paused habit',
     (await pausedCard.first().locator('[data-testid="habit-paused"]').count()) === 1
   );
 
@@ -1340,10 +1334,10 @@ try {
   await page.locator('[data-testid="habit-content"]').waitFor({ timeout: 10000 });
   check('the paused badge is gone after resuming', (await page.locator('[data-testid="habit-paused"]').count()) === 0);
   await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
-  const resumedCard = page.locator('[data-testid="readiness-row"]', { hasText: pausedName });
+  const resumedCard = page.locator('[data-testid="pagoda-habit"]', { hasText: pausedName });
   await resumedCard.first().waitFor({ timeout: 10000 });
   check(
-    'the practice badge is gone after resuming',
+    'the pagoda paused mark is gone after resuming',
     (await resumedCard.first().locator('[data-testid="habit-paused"]').count()) === 0
   );
 
@@ -1488,6 +1482,113 @@ try {
   check('the current rank is dated by the fall to it', (await tierText(2)).includes('з 20 січ.'), await tierText(2));
   check('a lost rank is dated by the climb to it', (await tierText(4)).includes('досягали 10 січ.'), await tierText(4));
   check('the next rank, reached before, says so', (await tierText(3)).includes('уже досягали'), await tierText(3));
+  await page.unroute('**/cultivation/overview');
+
+  console.log('\n[17] Habit pagoda');
+  // A stubbed spread: the floor follows the level (above the fifth stays on the fifth), the tier the stage.
+  const stubHabit = (id, name, stage, level, extra = {}) => ({
+    id,
+    name,
+    stage,
+    stage_label: stage,
+    paused: false,
+    readiness: null,
+    ladder: { current: level, count: Math.max(level, 3), levels: [] },
+    attempt: { failed_on: null },
+    today: null,
+    ...extra
+  });
+  const spread = [
+    stubHabit(9001, 'Тест: формування 1', 'formation', 1, { readiness: 0.999 }),
+    stubHabit(9002, 'Тест: стабілізація 3', 'stabilization', 3, { readiness: 0.5 }),
+    stubHabit(9003, 'Тест: інтегрована 7', 'integrated', 7),
+    stubHabit(9004, 'Тест: провал', 'formation', 2, { readiness: 0.2, attempt: { failed_on: '2026-01-15' } }),
+    stubHabit(9005, 'Тест: заплановано', 'planned', 1),
+    stubHabit(9006, 'Тест: довга назва звички вище п’ятого рівня', 'formation', 6, {
+      readiness: 0.5,
+      paused: true,
+      attempt: { failed_on: '2026-01-20' }
+    })
+  ];
+  await page.route('**/cultivation/overview', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.active = spread.filter((habit) => ['formation', 'stabilization'].includes(habit.stage));
+    body.integrated = spread.filter((habit) => habit.stage === 'integrated');
+    body.planned = spread.filter((habit) => habit.stage === 'planned');
+    body.warnings = [];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
+  const pagoda = page.locator('[data-testid="habit-pagoda"]');
+  await pagoda.waitFor({ timeout: 10000 });
+  const places = await pagoda
+    .locator('[data-testid="pagoda-habit"]')
+    .evaluateAll((items) =>
+      Object.fromEntries(
+        items.map((item) => [
+          item.dataset.habitId,
+          `${item.closest('[data-testid="pagoda-floor"]')?.dataset.floor ?? 'ground'}/${
+            item.closest('[data-testid="pagoda-chamber"]')?.dataset.stage ?? '-'
+          }`
+        ])
+      )
+    );
+  check(
+    'each habit sits on the floor of its level, in the tier of its stage',
+    places['9001'] === '1/formation' &&
+      places['9002'] === '3/stabilization' &&
+      places['9003'] === '5/beyond' &&
+      places['9006'] === '5/beyond' &&
+      places['9004'] === '2/formation' &&
+      places['9005'] === 'ground/-',
+    JSON.stringify(places)
+  );
+  const tokenText = (id) => pagoda.locator(`[data-testid="pagoda-habit"][data-habit-id="${id}"]`).innerText();
+  check(
+    '99.9% readiness is shown as 99%, never as ready',
+    (await tokenText(9001)).includes('99%'),
+    await tokenText(9001)
+  );
+  check(
+    'a habit above the fifth level shows its level',
+    (await tokenText(9003)).includes('р. 7'),
+    await tokenText(9003)
+  );
+  check('the top floor says it holds higher levels', (await pagoda.innerText()).includes('Рівень 5+'));
+  check('a failed attempt is marked', (await tokenText(9004)).includes('провал'), await tokenText(9004));
+  const tierOrder = async (floor) =>
+    (
+      await pagoda
+        .locator(`[data-testid="pagoda-floor"][data-floor="${floor}"] [data-testid="pagoda-chamber"]`)
+        .evaluateAll((items) => items.map((item) => item.dataset.stage))
+    ).join(',');
+  check(
+    'tiers run from formation at the bottom up to integration',
+    (await tierOrder(1)) === 'integrated,stabilization,formation',
+    await tierOrder(1)
+  );
+  check(
+    'levels above the fifth get a tier over the fifth storey, so a level-up never leads down',
+    (await tierOrder(5)) === 'beyond,integrated,stabilization,formation',
+    await tierOrder(5)
+  );
+  for (const width of [390, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(200);
+    const narrowest = await pagoda
+      .locator('.pg-name')
+      .evaluateAll((items) => Math.min(...items.map((item) => item.getBoundingClientRect().width)));
+    check(`habit names keep their width at ${width}px`, narrowest >= 48, String(narrowest));
+  }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  check(
+    'floors without habits show no tiers',
+    (await pagoda.locator('[data-testid="pagoda-floor"][data-floor="4"] [data-testid="pagoda-chamber"]').count()) === 0
+  );
+  await pagoda.locator('[data-testid="pagoda-habit"][data-habit-id="9002"] a').click();
+  await page.waitForURL('**/practice/9002', { timeout: 10000 });
+  check('a pagoda habit opens its own page', true);
   await page.unroute('**/cultivation/overview');
 
   check('no console errors', consoleErrors.length === 0, consoleErrors.join(' | '));
