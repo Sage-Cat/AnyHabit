@@ -973,9 +973,7 @@ body {
 }
 
 .habit-pagoda .pg-floor {
-  --taper: 7%;
-  --over: 7%;
-  --s: calc(90% - var(--f) * var(--taper));
+  --over: 8%;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1312,7 +1310,6 @@ body {
 
 @container pagoda (max-width: 36rem) {
   .habit-pagoda .pg-floor {
-    --taper: 5%;
     --over: 9%;
   }
 

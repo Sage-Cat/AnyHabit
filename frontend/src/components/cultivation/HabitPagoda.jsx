@@ -3,6 +3,11 @@ import { STAGE_COLOUR } from './stageMeta';
 
 // Five storeys, one per habit level.
 const PAGODA_FLOORS = 5;
+// Storey widths, in % of the tower: the first is the widest, each higher one clearly narrower.
+const BASE_WIDTH = 90;
+const TAPER = 12;
+const OVERHANG = 8;
+const storeyWidth = (floor) => BASE_WIDTH - (floor - 1) * TAPER;
 
 // The tiers of a storey, top-down: a habit climbs from formation to integration, then to the next storey.
 // Levels above the fifth share a tier over the fifth storey's integration, so moving on never leads down.
@@ -97,9 +102,11 @@ function HabitToken({ habit, heldDays }) {
 }
 
 /** A storey's roof with upturned eaves; its flat top is the balcony the next storey stands on. */
-function Roof({ lit, top }) {
-  // The top roof rises to the finial; the others leave a ledge for the storey above.
-  const a = top ? 40 : 5;
+function Roof({ floor, lit, top }) {
+  // The top roof rises to the finial; the others slope up to a narrow ledge round the storey above.
+  const eave = storeyWidth(floor) + OVERHANG;
+  const ledge = 1;
+  const a = top ? 40 : Math.max(5, ((eave - storeyWidth(floor + 1)) / 2 - ledge) * (100 / eave));
   const b = 100 - a;
   return (
     <div className={`pg-roof${lit ? ' is-lit' : ''}${top ? ' is-top' : ''}`} aria-hidden="true">
@@ -174,13 +181,13 @@ function HabitPagoda({ overview }) {
             <li
               key={floor}
               className={`pg-floor${here.length ? '' : ' is-empty'}`}
-              style={{ '--f': floor - 1 }}
+              style={{ '--s': `${storeyWidth(floor)}%` }}
               data-testid="pagoda-floor"
               data-floor={floor}
               aria-label={`Рівень ${floor}${floor === PAGODA_FLOORS && above ? ' і вище' : ''}`}
             >
               {order === 0 && <Spire />}
-              <Roof lit={here.length > 0} top={order === 0} />
+              <Roof floor={floor} lit={here.length > 0} top={order === 0} />
               <div className="pg-storey">
                 <p className="pg-plaque">
                   Рівень {floor}
