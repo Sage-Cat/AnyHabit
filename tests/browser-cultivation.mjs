@@ -298,19 +298,20 @@ try {
   );
   const rankCard = page.locator('[data-testid="home-rank-card"]');
   check('rank has its own card', (await rankCard.innerText()).toLowerCase().includes('ранг культивації'));
-  const ladderSteps = await rankCard.locator('ol li [role="img"]').count();
-  check('rank card draws an emblem for every rank', ladderSteps >= 2, String(ladderSteps));
+  check(
+    'home rank card shows the rank emblem and name',
+    (await rankCard.locator('[data-rank-emblem]').count()) === 1 &&
+      (await rankCard.locator('[data-testid="home-rank-name"]').innerText()).trim().length > 0
+  );
   check(
     'rank card does not carry habit actions',
     (await rankCard.getByRole('button', { name: 'Внести сон' }).count()) === 0
   );
   check(
-    'home rank card shows Прорив',
-    (await rankCard.locator('[data-testid="breakthrough"]').innerText()).includes('Прорив')
-  );
-  check(
-    'home rank card counts habits per stage',
-    (await rankCard.locator('[data-testid="stage-counts"]').count()) === 1
+    'home rank card shows only the rank',
+    (await rankCard
+      .locator('[data-testid="breakthrough"], [data-testid="stage-counts"], [data-testid="stage-timeline"], ol')
+      .count()) === 0 && !(await rankCard.innerText()).includes('Прорив')
   );
 
   await page.setViewportSize({ width: 390, height: 800 });
