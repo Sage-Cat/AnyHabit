@@ -26,3 +26,5 @@ export const fetchTimersApi = () => apiClient.get('/cultivation/timers');
 export const startTimerApi = (habitId) => apiClient.post(`${base(habitId)}/timer/start`);
 export const pauseTimerApi = (habitId) => apiClient.post(`${base(habitId)}/timer/pause`);
 export const setTimerTotalApi = (habitId, minutes) => apiClient.put(`${base(habitId)}/timer`, { minutes });
+export const confirmTimerApi = (habitId) => apiClient.post(`${base(habitId)}/timer/confirm`);
+export const setTimerCheckApi = (habitId, minutes) => apiClient.put(`${base(habitId)}/timer/check`, { minutes });

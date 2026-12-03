@@ -633,15 +633,28 @@ def timer_goal_minutes(kind: str, spec: dict | None, unit: str | None) -> float 
     return float(amount) * per
 
 
-def timer_run_end(started: datetime, now: datetime, left_minutes: float, day_end: datetime) -> tuple[datetime, bool]:
-    """Where a running timer's run ends and whether it stopped by itself.
+# Minutes to answer a presence check before the timer stops.
+CHECK_ANSWER_MINUTES = 5
+
+
+def timer_run_end(
+    started: datetime, now: datetime, left_minutes: float, day_end: datetime, check_at: datetime | None = None
+) -> tuple[datetime, str | None]:
+    """Where a running timer's run ends and why it stopped: ``"goal"``, ``"day"``, ``"check"`` or ``None``.
 
     It stops when the day's goal is reached or at the end of the day it started
-    on; a run never spills into the next day.
+    on; a run never spills into the next day. A presence check asked at
+    ``check_at`` before either waits ``CHECK_ANSWER_MINUTES`` for an answer and
+    holds the run meanwhile; unanswered by then or by the end of the day, the
+    run ends when it was asked.
     """
     reach = started + timedelta(minutes=max(left_minutes, 0.0))
-    stop = min(reach, day_end)
-    return (stop, True) if stop <= now else (now, False)
+    stop, reason = (reach, "goal") if reach < day_end else (day_end, "day")
+    if check_at is not None and check_at < stop and check_at <= now:
+        if check_at + timedelta(minutes=CHECK_ANSWER_MINUTES) <= now or day_end <= now:
+            return check_at, "check"
+        return min(now, stop), None
+    return (stop, reason) if stop <= now else (now, None)
 
 
 def parse_note(note: str) -> dict:

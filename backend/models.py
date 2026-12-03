@@ -253,6 +253,8 @@ class CultivationTimer(Base):
 
     The time is kept in the tracker's logs, not here: a pause or the end of the
     goal adds the run to the timer's own log of that day (``log_id``).
+    With ``check_minutes`` a run asks every so many minutes whether the user
+    still works; an unanswered check stops it at ``missed_at``.
     """
 
     __tablename__ = "cultivation_timers"
@@ -261,6 +263,9 @@ class CultivationTimer(Base):
     habit_id = Column(Integer, ForeignKey("cultivated_habits.id", ondelete="CASCADE"), unique=True, nullable=False)
     started_at = Column(DateTime(timezone=True), nullable=True)
     log_id = Column(Integer, ForeignKey("habit_logs.id", ondelete="SET NULL"), nullable=True)
+    check_minutes = Column(Integer, nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    missed_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class CultivationProfile(Base):

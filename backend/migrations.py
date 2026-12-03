@@ -479,6 +479,13 @@ def _m_cultivation_timers(connection: Connection) -> None:
     """Habit timers: ``create_all`` builds the table; this records the schema change."""
 
 
+def _m_cultivation_timer_checks(connection: Connection) -> None:
+    """Presence checks of a running timer: the interval, the last answer and a run the check stopped."""
+    _add_column_if_missing(connection, "cultivation_timers", "check_minutes", "INTEGER")
+    _add_column_if_missing(connection, "cultivation_timers", "confirmed_at", "DATETIME")
+    _add_column_if_missing(connection, "cultivation_timers", "missed_at", "DATETIME")
+
+
 MIGRATIONS: list[tuple[str, callable]] = [
     ("0001_group_tables", _m_group_tables),
     ("0002_seed_bootstrap_user", _m_seed_bootstrap_user),
@@ -501,6 +508,7 @@ MIGRATIONS: list[tuple[str, callable]] = [
     ("0019_cultivation", _m_cultivation),
     ("0020_cultivation_mode_author", _m_cultivation_mode_author),
     ("0021_cultivation_timers", _m_cultivation_timers),
+    ("0022_cultivation_timer_checks", _m_cultivation_timer_checks),
 ]
 
 

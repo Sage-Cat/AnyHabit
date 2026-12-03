@@ -3,7 +3,9 @@
 A timer runs or is paused. A pause, the day's goal or the end of the day adds
 the run to the timer's own log of that day, so the facts stay in the tracker
 like any other record. Setting the day's total (the slider) rewrites that log:
-moved below the goal, the day is no longer done.
+moved below the goal, the day is no longer done. A timer may ask every so
+many minutes whether the user still works: unanswered, the run stops and
+counts only up to the question.
 """
 
 from __future__ import annotations
@@ -28,6 +30,12 @@ TIMER_NOTE = "таймер"
 
 class TimerTotal(BaseModel):
     minutes: float = Field(ge=0, le=24 * 60, description="The day's total in minutes, the timer's own log included")
+
+
+class TimerCheck(BaseModel):
+    minutes: int | None = Field(
+        default=None, ge=5, le=240, description="Ask whether the user still works every so many minutes; null: never"
+    )
 
 
 def _day_bounds(user: models.User, day: date) -> tuple[datetime, datetime]:
@@ -127,6 +135,16 @@ def _write_own(
     return own
 
 
+def _check_at(timer: models.CultivationTimer) -> datetime | None:
+    """When a running timer asks whether the user still works: the interval after the start or the last answer."""
+    if not timer.check_minutes or timer.started_at is None:
+        return None
+    since = ensure_utc(timer.started_at)
+    if timer.confirmed_at is not None:
+        since = max(since, ensure_utc(timer.confirmed_at))
+    return since + timedelta(minutes=timer.check_minutes)
+
+
 def _claim(db: Session, timer: models.CultivationTimer) -> bool:
     """Take the run for writing; ``False`` when another request has already written it."""
     taken = (
@@ -142,7 +160,7 @@ def _claim(db: Session, timer: models.CultivationTimer) -> bool:
 def close_run(
     db: Session, user: models.User, habit: models.CultivatedHabit, now: datetime, force: bool = False
 ) -> bool:
-    """Write a run that ended by itself (the goal was reached or its day is over), or any run with ``force``.
+    """Write a run that ended by itself (goal, end of its day, unanswered check), or any run with ``force``.
 
     Nothing is committed here. The time already recorded is never lowered.
     """
@@ -157,8 +175,9 @@ def close_run(
     logged = _minutes(logs, per)
     goal = _goal(habit, data, tracker.unit, day)
     left = (goal - logged) if goal is not None else (day_end - started).total_seconds() / 60
-    end, stopped = cv.timer_run_end(started, now, left, day_end)
-    if not (stopped or force) or not _claim(db, timer):
+    check_at = _check_at(timer)
+    end, reason = cv.timer_run_end(started, now, left, day_end, check_at)
+    if not (reason or force) or not _claim(db, timer):
         return False
     own = _own_log(timer, logs)
     own_minutes = _minutes([own], per) if own else 0.0
@@ -170,6 +189,8 @@ def close_run(
     # The log must stay inside its day: a run cut at midnight is written a moment before it.
     _write_own(db, user, tracker, timer, own, minutes, per, min(end, day_end - timedelta(microseconds=1)))
     timer.started_at = None
+    if reason == "check":
+        timer.missed_at = end
     return True
 
 
@@ -204,6 +225,17 @@ def _state(db: Session, user: models.User, habit: models.CultivatedHabit, *, req
     running = timer is not None and timer.started_at is not None
     started = ensure_utc(timer.started_at) if running else None
     spec = cv.spec_for(data["staged"], today) or {}
+    # A check is shown only when it comes before the goal and midnight would end the run anyway.
+    check_at = _check_at(timer) if running else None
+    if check_at is not None:
+        stop = _day_bounds(user, _local_day(user, started))[1]
+        if goal is not None:
+            stop = min(stop, started + timedelta(minutes=max(goal - logged, 0.0)))
+        if check_at >= stop:
+            check_at = None
+    missed = ensure_utc(timer.missed_at) if timer is not None and timer.missed_at and not running else None
+    if missed is not None and _local_day(user, missed) != today:
+        missed = None  # a check missed on another day is old news
     if require_active:
         if spec.get(cv.PAUSED):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Звичку призупинено")
@@ -221,6 +253,11 @@ def _state(db: Session, user: models.User, habit: models.CultivatedHabit, *, req
         "elapsed_seconds": max(0.0, (utcnow() - started).total_seconds()) if started else 0.0,
         "done": goal is not None and logged + 1e-9 >= goal,
         "paused_habit": bool(spec.get(cv.PAUSED)),
+        "check_minutes": timer.check_minutes if timer is not None else None,
+        "check_at": check_at.isoformat() if check_at else None,
+        "check_answer_by": ((check_at + timedelta(minutes=cv.CHECK_ANSWER_MINUTES)).isoformat() if check_at else None),
+        "missed_at": missed.isoformat() if missed else None,
+        "now": utcnow().isoformat(),
     }
 
 
@@ -296,6 +333,7 @@ def start_timer(
         timer = models.CultivationTimer(habit_id=habit.id)
         db.add(timer)
     timer.started_at = utcnow()
+    timer.missed_at = None
     db.commit()
     return _state(db, current_user, habit)
 
@@ -344,9 +382,57 @@ def set_timer_total(
         )
     goal = _goal(habit, data, tracker.unit, today)
     minutes = goal if goal is not None and abs(payload.minutes - goal) < 1e-6 else payload.minutes
+    timer.missed_at = None  # the total is set by hand now
     before = _minutes(logs, per)
     _write_own(db, current_user, tracker, timer, own, minutes - others, per, own.timestamp if own else now)
     if timer.started_at is not None:
         # A run goes on from the new total; it ends at once when the goal is already reached.
         timer.started_at = None if goal is not None and minutes + 1e-9 >= goal else now
     return _commit_state(db, current_user, habit, added=minutes > before + 1e-9)
+
+
+@router.post("/habits/{habit_id}/timer/confirm")
+def confirm_timer(
+    habit_id: int,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The user still works: the next presence check comes a full interval from now."""
+    _require_write(request)
+    settle_timers(db, current_user)
+    habit = _writable_habit(db, current_user, habit_id, lock=True)
+    _setup(db, current_user, habit)
+    timer = _timer(db, habit)
+    if timer is None or timer.started_at is None:
+        # A check left unanswered has already stopped the run; a late answer brings no time back.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер не йде")
+    timer.confirmed_at = utcnow()
+    db.commit()
+    # A goal reached while the check waited for its answer ends the run now.
+    settle_timers(db, current_user)
+    return _state(db, current_user, habit)
+
+
+@router.put("/habits/{habit_id}/timer/check")
+def set_timer_check(
+    habit_id: int,
+    payload: TimerCheck,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set how often a running timer asks whether the user still works; null turns the check off."""
+    _require_write(request)
+    settle_timers(db, current_user)
+    habit = _writable_habit(db, current_user, habit_id, lock=True)
+    _setup(db, current_user, habit)
+    timer = _timer(db, habit)
+    if timer is None:
+        timer = models.CultivationTimer(habit_id=habit.id)
+        db.add(timer)
+    timer.check_minutes = payload.minutes
+    if timer.started_at is not None:
+        timer.confirmed_at = utcnow()  # changing the check is an answer too
+    db.commit()
+    return _state(db, current_user, habit)

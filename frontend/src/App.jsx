@@ -7,6 +7,7 @@ import TrackerView from './components/TrackerView';
 import AuthScreen from './components/auth/AuthScreen';
 import HabitDetailPage from './components/cultivation/HabitDetailPage';
 import PracticePage from './components/cultivation/PracticePage';
+import TimerPresenceCheck from './components/cultivation/TimerPresenceCheck';
 import HomePage from './components/home/HomePage';
 import ExportModal from './components/modals/ExportModal';
 import GroupManagementModal from './components/modals/GroupManagementModal';
@@ -147,6 +148,7 @@ function AppShell() {
       <ImportModal />
       <GroupManagementModal />
       <ConfirmDialog request={confirmRequest} onResolve={resolveConfirm} />
+      <TimerPresenceCheck />
     </div>
   );
 }

@@ -1,8 +1,16 @@
 import { Check, Pause, Play } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchTimersApi, pauseTimerApi, setTimerTotalApi, startTimerApi } from '../../services/cultivationApi';
+import {
+  fetchTimersApi,
+  pauseTimerApi,
+  setTimerCheckApi,
+  setTimerTotalApi,
+  startTimerApi
+} from '../../services/cultivationApi';
 import { useAppState } from '../../state/appState';
+import { formatTime } from '../../utils/date';
 import { BUTTON_PRIMARY, CARD_CLASS } from './helpers';
+import { CHECK_CHOICES, TIMERS_CHANGED, announceTimers, askToNotify } from './presence';
 
 const clockText = (minutes) => {
   const seconds = Math.max(0, Math.floor(minutes * 60));
@@ -12,7 +20,7 @@ const clockText = (minutes) => {
   return hours ? `${hours}:${String(mins).padStart(2, '0')}:${secs}` : `${mins}:${secs}`;
 };
 
-function TimerControls({ timer, total, busy, onToggle, onSetTotal }) {
+function TimerControls({ timer, total, busy, onToggle, onSetTotal, onSetCheck }) {
   const [draft, setDraft] = useState(null);
   const pendingMinutes = useRef(null);
   const goal = timer.goal_minutes;
@@ -27,6 +35,13 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal }) {
     pendingMinutes.current = null;
     setDraft(null);
   };
+
+  const checkChoices = CHECK_CHOICES.includes(timer.check_minutes)
+    ? CHECK_CHOICES
+    : [...CHECK_CHOICES, timer.check_minutes].filter(Boolean).sort((a, b) => a - b);
+  const checkText = timer.running
+    ? timer.check_at && `спитаю, чи ви ще працюєте, о ${formatTime(timer.check_at)}`
+    : timer.missed_at && `Зупинено о ${formatTime(timer.missed_at)}: ви не підтвердили, що ще працюєте`;
 
   const commit = () => {
     if (pendingMinutes.current === null) return;
@@ -103,6 +118,31 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal }) {
               ? 'іде'
               : 'пауза'}
       </p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-500">
+        <p
+          className={timer.missed_at && !timer.running ? 'font-medium text-amber-700' : ''}
+          data-testid="timer-check-status"
+        >
+          {checkText || ''}
+        </p>
+        <label className="inline-flex items-center gap-2">
+          Питати, чи я ще працюю
+          <select
+            value={timer.check_minutes ?? ''}
+            onChange={(event) => onSetCheck(event.currentTarget.value ? Number(event.currentTarget.value) : null)}
+            disabled={busy}
+            className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs text-stone-700"
+            data-testid="timer-check"
+          >
+            <option value="">ні</option>
+            {checkChoices.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                кожні {minutes} хв
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
     </section>
   );
 }
@@ -115,6 +155,7 @@ export default function HabitTimer({ habitId }) {
   const latest = useRef(null);
   const readId = useRef(0);
   const writing = useRef(false);
+  const origin = useRef({});
 
   const update = useCallback((next) => {
     const previous = latest.current;
@@ -144,9 +185,14 @@ export default function HabitTimer({ habitId }) {
   useEffect(() => {
     reload();
     const sync = setInterval(reload, 60000);
+    const onChange = (event) => {
+      if (event.detail?.origin !== origin.current) reload();
+    };
+    window.addEventListener(TIMERS_CHANGED, onChange);
     return () => {
       readId.current += 1;
       clearInterval(sync);
+      window.removeEventListener(TIMERS_CHANGED, onChange);
     };
   }, [reload]);
 
@@ -164,6 +210,14 @@ export default function HabitTimer({ habitId }) {
   useEffect(() => {
     if (reached) reload();
   }, [reached, reload]);
+  // An unanswered presence check has stopped the run on the server: show what was counted.
+  // The server's times are read on this clock, so a clock running wrong here does not matter.
+  const skew = timer?.now ? Date.parse(timer.now) - timer.receivedAt : 0;
+  const answerBy = running && timer.check_answer_by ? Date.parse(timer.check_answer_by) - skew : null;
+  const unanswered = answerBy !== null && now >= answerBy;
+  useEffect(() => {
+    if (unanswered) reload();
+  }, [unanswered, reload]);
 
   const act = async (call) => {
     if (writing.current) return;
@@ -174,6 +228,7 @@ export default function HabitTimer({ habitId }) {
     try {
       const result = await call();
       if (id === readId.current) update(result);
+      announceTimers(origin.current);
     } catch (error) {
       if (id === readId.current) {
         needsReload = true;
@@ -196,8 +251,15 @@ export default function HabitTimer({ habitId }) {
       timer={timer}
       total={running && goal !== null ? Math.min(total, goal) : total}
       busy={busy}
-      onToggle={() => act(() => (running ? pauseTimerApi(habitId) : startTimerApi(habitId)))}
+      onToggle={() => {
+        if (!running && timer.check_minutes) askToNotify();
+        act(() => (running ? pauseTimerApi(habitId) : startTimerApi(habitId)));
+      }}
       onSetTotal={(minutes) => act(() => setTimerTotalApi(habitId, minutes))}
+      onSetCheck={(minutes) => {
+        if (minutes) askToNotify();
+        act(() => setTimerCheckApi(habitId, minutes));
+      }}
     />
   );
 }
