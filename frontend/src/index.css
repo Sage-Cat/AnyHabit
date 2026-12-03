@@ -888,3 +888,479 @@ body {
     animation: none;
   }
 }
+
+/* The habit pagoda: dusk of its own, the same in both themes. A storey per habit level. */
+.habit-pagoda {
+  position: relative;
+  overflow: hidden;
+  container: pagoda / inline-size;
+  border-radius: 1rem;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 1.25rem 1rem 1.25rem;
+  background: linear-gradient(180deg, #0b0a1c 0%, #1a1433 45%, #2b1a35 75%, #3a2133 100%);
+  color: #f5e9d0;
+  box-shadow: 0 10px 30px rgba(2, 6, 23, 0.25);
+}
+
+.habit-pagoda .pg-head {
+  position: relative;
+  z-index: 1;
+  max-width: 56rem;
+  margin: 0 auto 0.5rem;
+}
+
+.habit-pagoda .pg-title {
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #fef3c7;
+  text-shadow: 0 0 18px rgba(251, 191, 36, 0.3);
+}
+
+.habit-pagoda .pg-sub {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  color: #b8a9c9;
+}
+
+.habit-pagoda .pg-scene {
+  position: relative;
+  padding-top: 4.4rem;
+}
+
+.habit-pagoda .pg-scenery {
+  position: absolute;
+  inset: 0 -1rem -1.25rem;
+  pointer-events: none;
+}
+
+.habit-pagoda .pg-moon {
+  position: absolute;
+  top: 0.4rem;
+  right: 7%;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 40%, #fffbea 0%, #fde68a 52%, rgba(253, 230, 138, 0) 72%);
+  box-shadow: 0 0 46px rgba(253, 230, 138, 0.28);
+}
+
+.habit-pagoda .pg-hills {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 42%;
+}
+
+.habit-pagoda .pg-hill-far {
+  fill: #241c3f;
+}
+
+.habit-pagoda .pg-hill-near {
+  fill: #1a1430;
+}
+
+.habit-pagoda .pg-tower {
+  position: relative;
+  z-index: 1;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.habit-pagoda .pg-floor {
+  --taper: 7%;
+  --over: 7%;
+  --s: calc(90% - var(--f) * var(--taper));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.habit-pagoda .pg-spire {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: 40px;
+  height: 70px;
+  transform: translateX(-50%);
+}
+
+.habit-pagoda .pg-pearl-glow {
+  fill: rgba(253, 230, 138, 0.22);
+}
+
+.habit-pagoda .pg-pearl {
+  fill: #fde68a;
+}
+
+.habit-pagoda .pg-pole,
+.habit-pagoda .pg-spire-base {
+  fill: #b8893a;
+}
+
+.habit-pagoda .pg-spire-ring {
+  fill: #d4a94a;
+  stroke: #6b4a1a;
+  stroke-width: 0.6;
+}
+
+.habit-pagoda .pg-roof {
+  position: relative;
+  width: calc(var(--s) + var(--over));
+  height: 1.9rem;
+  margin-bottom: -1px;
+}
+
+.habit-pagoda .pg-roof.is-top {
+  height: 2.6rem;
+}
+
+.habit-pagoda .pg-roof svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.habit-pagoda .pg-roof-tiles {
+  fill: #1c4f4b;
+}
+
+.habit-pagoda .pg-roof.is-lit .pg-roof-tiles {
+  fill: #23675f;
+}
+
+.habit-pagoda .pg-roof-ridge {
+  fill: none;
+  stroke: #0f302d;
+  stroke-width: 2;
+}
+
+.habit-pagoda .pg-roof-eave {
+  fill: none;
+  stroke: #d4a94a;
+  stroke-width: 2;
+}
+
+/* Lanterns hang from the eave tips, outside the storey; lit where habits live. */
+.habit-pagoda .pg-lantern {
+  position: absolute;
+  top: calc(100% + 5px);
+  width: 9px;
+  height: 13px;
+  border-radius: 40%;
+  background: #4c1d1d;
+  border: 1px solid #7a3a1a;
+}
+
+.habit-pagoda .pg-lantern::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: 1px;
+  height: 6px;
+  background: #b8893a;
+}
+
+.habit-pagoda .pg-lantern.is-left {
+  left: 0.6%;
+}
+
+.habit-pagoda .pg-lantern.is-right {
+  right: 0.6%;
+}
+
+.habit-pagoda .pg-roof.is-lit .pg-lantern {
+  background: radial-gradient(circle at 50% 45%, #fde68a 0%, #f97316 55%, #9a3412 100%);
+  box-shadow: 0 0 14px rgba(251, 146, 60, 0.75);
+  animation: pg-flicker 3.2s ease-in-out infinite;
+}
+
+.habit-pagoda .pg-roof.is-lit .pg-lantern.is-right {
+  animation-delay: 1.3s;
+}
+
+/* The storey: vermilion pillars at the sides, a lamp-lit hall between them. */
+.habit-pagoda .pg-storey {
+  position: relative;
+  container: storey / inline-size;
+  width: var(--s);
+  padding: 0.45rem 0.75rem 0.55rem;
+  border-left: 6px solid #9f2f24;
+  border-right: 6px solid #9f2f24;
+  background: radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.16), transparent 70%), #24130f;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.habit-pagoda .pg-floor.is-empty .pg-storey {
+  display: flex;
+  justify-content: center;
+  padding: 0.4rem 0.5rem;
+  background: repeating-linear-gradient(90deg, rgba(212, 169, 74, 0.13) 0 2px, transparent 2px 14px), #1a0e0b;
+}
+
+.habit-pagoda .pg-plaque {
+  position: relative;
+  width: fit-content;
+  margin: 0 auto 0.3rem;
+  padding: 0.05rem 0.75rem;
+  border: 1px solid #b8893a;
+  border-radius: 3px;
+  background: #120a08;
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #f3d68b;
+}
+
+.habit-pagoda .pg-floor.is-empty .pg-plaque {
+  margin: 0;
+  color: #b49a6a;
+}
+
+.habit-pagoda .pg-chambers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The tiers of a storey, parted by beams: formation at the bottom, integration on top. */
+.habit-pagoda .pg-chamber {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+  align-items: center;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.25rem;
+  border-top: 2px solid rgba(184, 137, 58, 0.45);
+}
+
+.habit-pagoda .pg-chamber:first-child {
+  border-top: 0;
+}
+
+.habit-pagoda .pg-chamber.is-empty {
+  min-height: 1.9rem;
+  padding: 0.2rem 0.25rem;
+}
+
+.habit-pagoda .pg-chamber-label {
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #d6b26a;
+}
+
+.habit-pagoda .pg-chamber.is-empty .pg-chamber-label {
+  color: #a8936a;
+}
+
+.habit-pagoda .pg-habits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.habit-pagoda .pg-habit {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Marks wrap under the name rather than squeeze it. */
+.habit-pagoda .pg-token {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.15rem 0.35rem;
+  padding: 0.22rem 0.6rem 0.22rem 0.32rem;
+  border: 1px solid #caa45a;
+  border-radius: 0.95rem;
+  background: #f6ead1;
+  color: #2a1d12;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-decoration: none;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.16);
+}
+
+.habit-pagoda .pg-token:hover {
+  background: #fff6e0;
+}
+
+.habit-pagoda .pg-token:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.habit-pagoda .pg-main {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.habit-pagoda .pg-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.habit-pagoda .pg-ring {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.habit-pagoda .pg-ring-track {
+  fill: none;
+  stroke: rgba(42, 29, 18, 0.16);
+  stroke-width: 2.5;
+}
+
+.habit-pagoda .pg-ring-arc {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.habit-pagoda .pg-percent {
+  flex: none;
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #7c4a12;
+}
+
+.habit-pagoda .pg-tag {
+  flex: none;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(42, 29, 18, 0.1);
+  font-size: 0.68rem;
+  color: #5b4630;
+}
+
+.habit-pagoda .pg-tag.is-failed {
+  background: #fee2e2;
+  color: #9f1239;
+}
+
+.habit-pagoda .pg-habit.is-paused .pg-token {
+  border-style: dashed;
+  background: #e9dcc0;
+}
+
+.habit-pagoda .pg-habit.is-failed .pg-token {
+  border-color: #e11d48;
+}
+
+/* The stone base with its steps, then the ground where planned habits wait. */
+.habit-pagoda .pg-base {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
+.habit-pagoda .pg-slab {
+  width: 95%;
+  height: 9px;
+  border-top: 1px solid #8a7b6b;
+  background: linear-gradient(180deg, #5b5148, #3b342e);
+}
+
+.habit-pagoda .pg-slab.is-lower {
+  width: 99%;
+}
+
+.habit-pagoda .pg-steps {
+  width: 16%;
+  height: 11px;
+  background: repeating-linear-gradient(180deg, #6b6158 0 3px, #3b342e 3px 5.5px);
+}
+
+.habit-pagoda .pg-ground {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 56rem;
+  margin: 0.6rem auto 0;
+}
+
+.habit-pagoda .pg-ground .pg-habits {
+  justify-content: center;
+}
+
+@container pagoda (max-width: 36rem) {
+  .habit-pagoda .pg-floor {
+    --taper: 5%;
+    --over: 9%;
+  }
+
+  .habit-pagoda .pg-roof {
+    height: 1.5rem;
+  }
+
+  .habit-pagoda .pg-roof.is-top {
+    height: 2.1rem;
+  }
+
+  .habit-pagoda .pg-storey {
+    padding: 0.4rem 0.45rem 0.5rem;
+    border-left-width: 5px;
+    border-right-width: 5px;
+  }
+
+  .habit-pagoda .pg-token {
+    font-size: 0.76rem;
+  }
+
+  .habit-pagoda .pg-title {
+    font-size: 1.4rem;
+  }
+}
+
+@container storey (max-width: 30rem) {
+  .habit-pagoda .pg-chamber {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+}
+
+@keyframes pg-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.82;
+  }
+  60% {
+    opacity: 0.95;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .habit-pagoda .pg-roof.is-lit .pg-lantern {
+    animation: none;
+  }
+}

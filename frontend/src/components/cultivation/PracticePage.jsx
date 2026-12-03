@@ -2,8 +2,8 @@ import { Menu, Plus, Sprout } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppState } from '../../state/appState';
-import CultivationProgress from './CultivationProgress';
 import CultivationScheme from './CultivationScheme';
+import HabitPagoda from './HabitPagoda';
 import NewHabitModal from './NewHabitModal';
 import RankCard from './RankCard';
 import { DayStatusPill, LevelBadge, PausedBadge, StageBadge } from './common';
@@ -121,7 +121,7 @@ function PracticePage() {
                 </div>
               )}
 
-              {total > 0 && <CultivationProgress refreshKey={overview} />}
+              {total > 0 && <HabitPagoda overview={overview} />}
 
               <CompactList title="Інтегровані" habits={overview.integrated} testId="integrated-habits" />
               <CompactList title="Заплановані" habits={overview.planned} testId="planned-habits" />
