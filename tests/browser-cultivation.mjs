@@ -706,7 +706,9 @@ try {
   await page.addInitScript(() => {
     window.__notices = [];
     window.Notification = class {
-      static permission = 'granted';
+      static get permission() {
+        return localStorage.getItem('e2e-notifications') || 'granted';
+      }
       static requestPermission() {
         return Promise.resolve('granted');
       }
@@ -808,6 +810,16 @@ try {
     reportedOnce === 1 && (await notices()).filter((notice) => notice.title === 'Таймер зупинено').length === 0,
     JSON.stringify(await notices())
   );
+  const blockedHint = timerCard.getByTestId('timer-check-blocked');
+  const hintWhenAllowed = await blockedHint.count();
+  await page.evaluate(() => localStorage.setItem('e2e-notifications', 'denied'));
+  await page.reload({ waitUntil: 'networkidle' });
+  await blockedHint.waitFor({ timeout: 5000 });
+  check(
+    'the timer card says when the browser blocks the notifications',
+    hintWhenAllowed === 0 && (await blockedHint.innerText()).includes('блокує сповіщення')
+  );
+  await page.evaluate(() => localStorage.removeItem('e2e-notifications'));
   await page.unroute('**/cultivation/timers');
 
   await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
