@@ -164,6 +164,8 @@ to `backend:8000`.
 - `start_habit_timer`
 - `pause_habit_timer`
 - `set_habit_timer_total`
+- `confirm_habit_timer`
+- `set_habit_timer_check`
 - `start_minimum_mode`
 - `end_minimum_mode`
 - `create_cultivated_habit`
@@ -205,7 +207,10 @@ waits for the evening before. An accumulating habit counted in minutes or hours 
 timer (`get_habit_timers`): a pause writes the run to that day's record, at the day's goal
 it stops by itself and the day is done, and a run never goes past midnight.
 `set_habit_timer_total` sets the day's total (the slider in the web UI); below the goal the
-day is not done again. The timer is not `start_tracker` / `stop_tracker`, which pause the
+day is not done again. With `set_habit_timer_check` a running timer asks every so many
+minutes whether the user still works (`check_at`); unanswered by `check_answer_by`, the run
+stops and counts only up to the question (`missed_at`). `confirm_habit_timer` is the answer.
+The timer is not `start_tracker` / `stop_tracker`, which pause the
 habit itself. The rank system itself can only be changed in the web UI.
 
 ## Destructive operations
