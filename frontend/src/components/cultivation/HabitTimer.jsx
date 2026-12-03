@@ -39,6 +39,9 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal, onSetCheck })
   const checkChoices = CHECK_CHOICES.includes(timer.check_minutes)
     ? CHECK_CHOICES
     : [...CHECK_CHOICES, timer.check_minutes].filter(Boolean).sort((a, b) => a - b);
+  // Without notifications the question shows only on an open AnyHabit page.
+  const blocked =
+    Boolean(timer.check_minutes) && typeof Notification !== 'undefined' && Notification.permission === 'denied';
   const checkText = timer.running
     ? timer.check_at && `спитаю, чи ви ще працюєте, о ${formatTime(timer.check_at)}`
     : timer.missed_at && `Зупинено о ${formatTime(timer.missed_at)}: ви не підтвердили, що ще працюєте`;
@@ -142,6 +145,12 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal, onSetCheck })
             ))}
           </select>
         </label>
+        {blocked && (
+          <p className="w-full text-amber-700" data-testid="timer-check-blocked">
+            Браузер блокує сповіщення цього сайту, тож питання з’явиться лише на відкритій сторінці AnyHabit. Дозвольте
+            сповіщення в налаштуваннях сайту (значок ліворуч від адреси).
+          </p>
+        )}
       </div>
     </section>
   );
