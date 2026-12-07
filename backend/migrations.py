@@ -486,6 +486,13 @@ def _m_cultivation_timer_checks(connection: Connection) -> None:
     _add_column_if_missing(connection, "cultivation_timers", "missed_at", "DATETIME")
 
 
+def _m_user_day_start(connection: Connection) -> None:
+    """The hour a user's day starts at; existing users keep midnight, so no day moves until they choose."""
+    _add_column_if_missing(connection, "users", "day_start_hour", "INTEGER DEFAULT 0")
+    if _table_exists(connection, "users"):
+        connection.execute(text("UPDATE users SET day_start_hour = 0 WHERE day_start_hour IS NULL"))
+
+
 MIGRATIONS: list[tuple[str, callable]] = [
     ("0001_group_tables", _m_group_tables),
     ("0002_seed_bootstrap_user", _m_seed_bootstrap_user),
@@ -509,6 +516,7 @@ MIGRATIONS: list[tuple[str, callable]] = [
     ("0020_cultivation_mode_author", _m_cultivation_mode_author),
     ("0021_cultivation_timers", _m_cultivation_timers),
     ("0022_cultivation_timer_checks", _m_cultivation_timer_checks),
+    ("0023_user_day_start", _m_user_day_start),
 ]
 
 

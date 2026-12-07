@@ -15,7 +15,7 @@ from ..access import (
     require_tracker_access,
 )
 from ..analytics import build_tracker_analytics
-from ..deps import get_current_user, get_db, get_period_context
+from ..deps import get_current_user, get_db, get_period_context, tracker_context
 from ..time_utils import PeriodContext, to_utc, utcnow
 from .cultivation import _require_write, sync_pause, tracker_day_states, tracker_evening_window
 
@@ -184,6 +184,7 @@ def _analytics_for(
     context: PeriodContext,
 ) -> tuple[schemas.TrackerAnalytics, list[models.HabitLog], list[models.JournalEntry]]:
     habit_logs, journal_entries, logs_by_user, journals_by_user = _load_tracker_activity_maps(db, tracker.id)
+    context = tracker_context(db, current_user.id, tracker.id, context)  # a night's day as on its state
 
     participants = [current_user]
     if tracker.group_id is not None:

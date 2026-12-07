@@ -15,7 +15,7 @@ from .. import cultivation as cv
 from .. import models, schemas
 from ..access import require_tracker_access
 from ..deps import get_current_user, get_db, get_period_context
-from ..time_utils import PeriodContext, ensure_utc, resolve_timezone, utcnow
+from ..time_utils import PeriodContext, day_of, ensure_utc, resolve_timezone, user_day_start_hour, utcnow
 from .logs import create_log
 
 router = APIRouter(prefix="/cultivation", tags=["cultivation"])
@@ -134,7 +134,8 @@ def _require_user_confirmation(request: Request, confirmed: bool) -> str:
 
 
 def _today(user: models.User) -> date:
-    return utcnow().astimezone(resolve_timezone(user.timezone)).date()
+    """The user's day: before their day start it is still the day before."""
+    return day_of(utcnow().astimezone(resolve_timezone(user.timezone)), user_day_start_hour(user))
 
 
 def _stop_timer(db: Session, user: models.User, habit: models.CultivatedHabit) -> None:
@@ -254,6 +255,7 @@ def _observations(
     if habit.tracker_id is None:
         return {}
     tz = resolve_timezone(user.timezone)
+    start_hour = user_day_start_hour(user)
     out: dict[date, cv.Observation] = {}
     if habit.kind == "quit":
         relapses = (
@@ -267,7 +269,7 @@ def _observations(
         )
         for entry in relapses:
             local = ensure_utc(entry.timestamp).astimezone(tz)
-            obs = out.setdefault(local.date(), cv.Observation())
+            obs = out.setdefault(day_of(local, start_hour), cv.Observation())
             obs.events += 1
             obs.notes.append(entry.content or "")
         return out
@@ -278,8 +280,9 @@ def _observations(
         .order_by(models.HabitLog.timestamp)
         .all()
     )
-    # An evening "done by" habit done after midnight belongs to the evening before,
-    # judged by the passport of that evening: a later passport does not regroup history.
+    # A log before the day start belongs to the day before. An evening "done by" habit done
+    # after midnight belongs to the evening before until 06:00, judged by the passport of that
+    # evening: a later passport does not regroup history. A night belongs to the morning it ends on.
     versions = versions if versions is not None else _versions(db, habit)
     evenings: dict[date, bool] = {}
 
@@ -292,15 +295,21 @@ def _observations(
         wake_utc = ensure_utc(log.timestamp)
         local = wake_utc.astimezone(tz)
         # Only when that day is an evening habit's too: a new morning passport keeps its early logs.
-        late = (
+        evening_late = (
             local.time() < cv.EVENING_DAY_END
             and evening_on(local.date() - timedelta(days=1))
             and evening_on(local.date())
         )
-        day = local.date() - timedelta(days=1) if late else local.date()
+        if habit.kind == "sleep":
+            day = local.date()
+        elif evening_late:
+            day = local.date() - timedelta(days=1)
+        else:
+            day = day_of(local, start_hour)
+        late = day < local.date()
         obs = out.get(day)
         if obs is None:
-            obs = out[day] = cv.Observation(evening=evening_on(day))
+            obs = out[day] = cv.Observation(evening=evening_on(day), day_start=start_hour)
         obs.events += 1
         obs.amount += float(log.amount or 0)
         obs.notes.append(log.note or "")
@@ -449,7 +458,7 @@ def _analyse(
     today_day = days[-1] if days and days[-1].date == today else None
     # The day a record is awaited for: an evening habit before 06:00 still waits for the evening before.
     now = utcnow().astimezone(resolve_timezone(user.timezone)).time()
-    awaited = cv.current_day(habit.kind, data["staged"], today, now)
+    awaited = cv.current_day(habit.kind, data["staged"], today, now, user_day_start_hour(user))
     awaited_day = next((d for d in reversed(days) if d.date == awaited), None)
     subgoals = spec.get("subgoals") or []
     integration = cv.integration_check(spec, seen_days, episodes, today) if spec else None
@@ -896,20 +905,24 @@ def habit_days(
     _settle_timers(db, current_user)
     habit = _get_habit(db, current_user, habit_id)
     today = _today(current_user)
+    days = _days_until(db, current_user, habit, min(end or today, today), today)
+    return [d.as_dict() for d in days if (start is None or d.date >= start)]
+
+
+def _days_until(db: Session, user: models.User, habit: models.CultivatedHabit, until: date, today: date) -> list[cv.Day]:
     versions = _versions(db, habit)
     tracker = _tracker_info(db, habit)
-    days = cv.build_days(
+    return cv.build_days(
         habit.kind,
         versions,
-        _observations(db, habit, current_user, versions),
+        _observations(db, habit, user, versions),
         _marks(db, habit),
         _modes(db, habit),
-        min(end or today, today),
+        until,
         today=today,
         tracked=tracker is not None,
         unit=tracker["unit"] if tracker else "",
     )
-    return [d.as_dict() for d in days if (start is None or d.date >= start)]
 
 
 def _tracker_habit(db: Session, user: models.User, tracker_id: int) -> models.CultivatedHabit | None:
@@ -982,6 +995,10 @@ def tracker_day_states(
     if habit is None:
         return None
     tracker = _tracker_info(db, habit)
+    today = _today(user)
+    if habit.kind == "sleep":
+        # Its heatmap runs on the calendar, as its nights do: the morning a night ends on comes even before the day start.
+        today = max(today, utcnow().astimezone(resolve_timezone(user.timezone)).date())
     try:
         days = cv.build_days(
             habit.kind,
@@ -989,7 +1006,7 @@ def tracker_day_states(
             _observations(db, habit, user),
             _marks(db, habit),
             _modes(db, habit),
-            _today(user),
+            today,
             unit=tracker["unit"] if tracker else "",
         )
     except (cv.PassportError, ValueError, TypeError, KeyError):
@@ -1419,8 +1436,10 @@ def log_sleep(
         db=db,
     )
     wake_day = wake.astimezone(tz).date()
-    days = habit_days(habit_id, wake_day, wake_day, current_user, db)
-    return {"log_id": log.id, "hours": round(hours, 2), "day": days[0] if days else None}
+    # Before the day start the night's morning is still ahead of the user's day: it is judged all the same.
+    today = max(_today(current_user), wake_day)
+    day = next((d.as_dict() for d in _days_until(db, current_user, habit, wake_day, today) if d.date == wake_day), None)
+    return {"log_id": log.id, "hours": round(hours, 2), "day": day}
 
 
 @router.post("/habits/{habit_id}/archive")

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas, webhooks
 from ..access import require_tracker_access
 from ..analytics import _calculate_streak_stats
-from ..deps import get_current_user, get_db, get_period_context
+from ..deps import get_current_user, get_db, get_period_context, tracker_context
 from ..time_utils import PeriodContext, to_utc, utcnow
 
 router = APIRouter(prefix="/trackers/{tracker_id}/logs", tags=["logs"])
@@ -78,6 +78,7 @@ def _announce_streak_milestone(
     Only round numbers, so the event stays useful as a notification trigger
     rather than firing every single day.
     """
+    context = tracker_context(db, user.id, tracker.id, context)
     logs = (
         db.query(models.HabitLog)
         .filter(models.HabitLog.tracker_id == tracker.id, models.HabitLog.user_id == user.id)

@@ -71,6 +71,7 @@ class UserPreferences(BaseModel):
 
     timezone: Optional[str] = None
     week_start: Optional[Literal["monday", "sunday", "saturday"]] = None
+    day_start_hour: Optional[int] = Field(default=None, ge=0, le=6)
     username: Optional[str] = Field(default=None, max_length=64)
 
 
@@ -83,6 +84,12 @@ class User(BaseModel):
     created_at: Optional[datetime] = None
     timezone: str = "UTC"
     week_start: str = "monday"
+    day_start_hour: int = 0
+
+    @field_validator("day_start_hour", mode="before")
+    @classmethod
+    def _day_start_or_midnight(cls, value):
+        return value or 0
 
 
 class AuthResponse(BaseModel):

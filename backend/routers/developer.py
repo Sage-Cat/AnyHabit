@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas, webhooks as webhook_service
 from ..access import list_accessible_trackers
 from ..analytics import build_dashboard_summary
-from ..deps import get_current_user, get_db, get_period_context
+from ..deps import calendar_trackers, get_current_user, get_db, get_period_context
 from ..security import generate_api_token, generate_webhook_secret
 from ..time_utils import PeriodContext, utcnow
 from ..version import APP_VERSION
@@ -272,7 +272,12 @@ def prometheus_metrics(
     )
 
     summary = build_dashboard_summary(
-        trackers, habit_logs, journal_entries, context, day_windows=evening_windows(db, current_user)
+        trackers,
+        habit_logs,
+        journal_entries,
+        context,
+        day_windows=evening_windows(db, current_user),
+        calendar_trackers=calendar_trackers(db, current_user.id),
     )
 
     lines: list[str] = [

@@ -9,6 +9,15 @@ const inputClass =
   'w-full rounded-xl border border-gray-200 bg-stone-50 p-2.5 text-sm text-stone-800 outline-none focus:border-stone-400';
 const labelClass = 'mb-1.5 block text-xs font-semibold uppercase tracking-wider text-gray-500';
 
+/**
+ * A picked start date as the moment that day begins for the user: their day start, local time, not
+ * UTC midnight, which east of UTC falls on the day before. Today's start not yet reached is now.
+ */
+function dayStartOf(value, hour = 0) {
+  const start = new Date(`${value}T${String(hour || 0).padStart(2, '0')}:00:00`);
+  return new Date(Math.min(start.getTime(), Date.now())).toISOString();
+}
+
 function TrackerModal() {
   const {
     isTrackerModalOpen,
@@ -222,7 +231,7 @@ function TrackerModal() {
               value={toDateInputValue(trackerFormData.start_date)}
               max={toDateInputValue(new Date())}
               onChange={(event) =>
-                update({ start_date: event.target.value ? new Date(event.target.value).toISOString() : '' })
+                update({ start_date: event.target.value ? dayStartOf(event.target.value, user?.day_start_hour) : '' })
               }
               className={inputClass}
             />

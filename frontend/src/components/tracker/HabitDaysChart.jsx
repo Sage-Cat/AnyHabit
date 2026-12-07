@@ -10,6 +10,7 @@ import {
   YAxis
 } from 'recharts';
 import DayStateLegend from '../cultivation/DayStateLegend';
+import { useAppState } from '../../state/appState';
 import { dayFill, dayTip, formatHabitDay } from '../cultivation/helpers';
 import { formatNumber } from '../../utils/number';
 
@@ -55,12 +56,16 @@ const isEvening = (level, tolerance) => {
   return Boolean(deadline) && minutesOf(deadline) >= EVENING_FROM;
 };
 
-/** A passport level's bounds on the chart's scale; an evening habit's deadline up to 06:00 is after midnight. */
-function boundsOf(scale, spec, evening = false) {
+/**
+ * A passport level's bounds on the chart's scale. An evening habit's deadline up to 06:00 is after
+ * midnight, and so is any deadline before the user's day start (`dayStart`, in minutes).
+ */
+function boundsOf(scale, spec, evening = false, dayStart = 0) {
   if (scale === 'time') {
     if (!spec?.done_by) return [];
     const deadline = minutesOf(spec.done_by);
-    return [evening && deadline <= EVENING_DAY_END ? deadline + DAY_MINUTES : deadline];
+    const late = (evening && deadline <= EVENING_DAY_END) || deadline < dayStart;
+    return [late ? deadline + DAY_MINUTES : deadline];
   }
   const bounds = scale === 'hours' ? [spec?.min_sleep_h, spec?.max_sleep_h] : [spec?.min_amount];
   return scale === 'state' ? [] : bounds.filter((value) => value != null).map(Number);
@@ -82,12 +87,12 @@ function boundsText(scale, spec, unit) {
  * The passport's thresholds: one line per distinct value (a tolerance bound equal to
  * the goal's is the same line) and a legend naming them, so no text sits on the bars.
  */
-function thresholds(scale, level, tolerance, unit) {
+function thresholds(scale, level, tolerance, unit, dayStart) {
   const evening = isEvening(level, tolerance);
-  const goal = boundsOf(scale, level, evening);
+  const goal = boundsOf(scale, level, evening, dayStart);
   const lines = [
     ...goal.map((y) => ({ y, color: GOAL_COLOR })),
-    ...boundsOf(scale, tolerance, evening)
+    ...boundsOf(scale, tolerance, evening, dayStart)
       .filter((y) => !goal.includes(y))
       .map((y) => ({ y, color: TOLERANCE_COLOR }))
   ];
@@ -138,6 +143,7 @@ function DayTip({ active, payload, kind, scale, unit }) {
  * judged, with the passport's goal and tolerance drawn across them.
  */
 function HabitDaysChart({ columns, kind, level, tolerance, unit = '', className = '' }) {
+  const { user } = useAppState();
   const scale = scaleOf(kind, level, tolerance);
   const valueOf = (cell) => {
     // After midnight an evening habit is drawn past 24:00, above the evening goal.
@@ -151,7 +157,7 @@ function HabitDaysChart({ columns, kind, level, tolerance, unit = '', className 
     .slice(-DAYS)
     .map((cell) => ({ ...cell, tick: tickOf(kind, cell.date), value: valueOf(cell) }));
   if (!days.length) return null;
-  const { lines, legend } = thresholds(scale, level, tolerance, unit);
+  const { lines, legend } = thresholds(scale, level, tolerance, unit, (user?.day_start_hour || 0) * HOUR);
   const axis = scale === 'time' ? timeAxis(days, lines) : null;
   if (axis) {
     days = days.map((day) =>

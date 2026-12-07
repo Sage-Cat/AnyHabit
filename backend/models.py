@@ -45,6 +45,8 @@ class User(Base):
     # UTC midnight regardless of where the user actually lives.
     timezone = Column(String, default="UTC")
     week_start = Column(String, default="monday")
+    # The hour the day starts at (0–6): before it, a log still counts for the day before.
+    day_start_hour = Column(Integer, default=0)
 
 
 class Group(Base):

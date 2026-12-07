@@ -534,8 +534,9 @@ class Observation:
     events: int = 0  # number of logs (or relapses for quit)
     notes: list[str] = field(default_factory=list)
     first_at: time | None = None  # local time of the day's earliest log (not sleep)
-    first_late: bool = False  # first_at is after midnight: an evening habit done in the small hours
+    first_late: bool = False  # first_at is after midnight: done in the small hours, for the day before
     evening: bool = False  # the day is an evening habit's: a deadline before 06:00 is after midnight
+    day_start: int = 0  # the user's day start hour: a deadline before it is after midnight too
 
 
 # An evening "done by" habit (a time from noon on) ends in the small hours: a log
@@ -562,10 +563,13 @@ def evening_habit(kind: str, spec: dict | None) -> bool:
     return False
 
 
-def deadline_minutes(done_by: str, evening: bool) -> int:
-    """A "done by" time in minutes since the day's midnight; an evening habit's time up to 06:00 is after midnight."""
+def deadline_minutes(done_by: str, evening: bool, day_start: int = 0) -> int:
+    """A "done by" time in minutes since the day's midnight.
+
+    An evening habit's time up to 06:00 is after midnight, and so is any time before the day start.
+    """
     moment = parse_hhmm(done_by)
-    return done_minutes(moment, evening and moment <= EVENING_DAY_END)
+    return done_minutes(moment, (evening and moment <= EVENING_DAY_END) or moment < time(day_start))
 
 
 def scheduled_on(spec: dict | None, day: date) -> bool:
@@ -577,13 +581,17 @@ def scheduled_on(spec: dict | None, day: date) -> bool:
     return not weekdays or day.isoweekday() in weekdays
 
 
-def current_day(kind: str, versions: list[dict], today: date, now: time) -> date:
-    """The day a habit is on right now: before 06:00 an evening habit is still on the evening before."""
-    before = today - timedelta(days=1)
+def current_day(kind: str, versions: list[dict], today: date, now: time, day_start: int = 0) -> date:
+    """The day a habit is on right now: before 06:00 an evening habit is still on the evening before.
+
+    ``today`` is the user's day, which before the day start (``day_start`` o'clock) is still the day before.
+    """
+    calendar = today + timedelta(days=1) if now < time(day_start) else today
+    before = calendar - timedelta(days=1)
     if (
         now < EVENING_DAY_END
         and evening_habit(kind, spec_for(versions, before))
-        and evening_habit(kind, spec_for(versions, today))
+        and evening_habit(kind, spec_for(versions, calendar))
     ):
         return before
     return today
@@ -767,7 +775,9 @@ def _meets(kind: str, obs: Observation, level: dict | None, night: Night | None)
         if level.get("done_by") is None or obs.first_at is None:
             return True
         # Minute precision: "by 18:00" includes a tap at 18:00:40; after midnight is later than any evening.
-        return done_minutes(obs.first_at, obs.first_late) <= deadline_minutes(level["done_by"], obs.evening)
+        return done_minutes(obs.first_at, obs.first_late) <= deadline_minutes(
+            level["done_by"], obs.evening, obs.day_start
+        )
     return True
 
 

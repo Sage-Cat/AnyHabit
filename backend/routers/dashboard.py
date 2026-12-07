@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..access import list_accessible_trackers
 from ..analytics import build_dashboard_summary
-from ..deps import get_current_user, get_db, get_period_context
+from ..deps import calendar_trackers, get_current_user, get_db, get_period_context
 from ..time_utils import PeriodContext, utcnow
 from .cultivation import evening_windows
 
@@ -72,7 +72,12 @@ def read_dashboard_summary(
     )
 
     return build_dashboard_summary(
-        trackers, habit_logs, journal_entries, context, day_windows=evening_windows(db, current_user)
+        trackers,
+        habit_logs,
+        journal_entries,
+        context,
+        day_windows=evening_windows(db, current_user),
+        calendar_trackers=calendar_trackers(db, current_user.id),
     )
 
 

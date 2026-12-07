@@ -32,6 +32,9 @@ export const WEEK_START_OPTIONS = [
   { value: 'saturday', label: 'Субота' }
 ];
 
+// The hour a day starts at: before it, logs still count for the day before.
+export const DAY_START_HOURS = [0, 1, 2, 3, 4, 5, 6];
+
 export const MOOD_LABELS = {
   1: 'Дуже погано',
   2: 'Погано',

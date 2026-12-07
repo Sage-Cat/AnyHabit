@@ -9,6 +9,7 @@ different timezones.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 from . import models, schemas
@@ -16,6 +17,7 @@ from .time_utils import (
     PeriodContext,
     UTC_CONTEXT,
     add_period,
+    day_clock,
     ensure_utc,
     format_short_date,
     local_date_key,
@@ -399,10 +401,9 @@ def _build_weekday_breakdown(
     counts = [0] * 7
 
     for log in habit_logs:
-        local_value = ensure_utc(log.timestamp)
-        if local_value is None:
+        if log.timestamp is None:
             continue
-        weekday = local_value.astimezone(context.tzinfo).weekday()
+        weekday = day_clock(log.timestamp, context).weekday()
         totals[weekday] += float(log.amount or 0)
         counts[weekday] += 1
 
@@ -748,7 +749,9 @@ def build_dashboard_summary(
     journal_entries: list[models.JournalEntry],
     context: PeriodContext = UTC_CONTEXT,
     day_windows: dict[int, tuple] | None = None,
+    calendar_trackers: set[int] | frozenset[int] = frozenset(),
 ) -> schemas.DashboardSummary:
+    """``calendar_trackers`` keep midnight as their day's start (a sleep habit's nights), whatever the user's."""
     logs_by_tracker_id: dict[int, list[models.HabitLog]] = {}
     for log in habit_logs:
         logs_by_tracker_id.setdefault(log.tracker_id, []).append(log)
@@ -777,9 +780,10 @@ def build_dashboard_summary(
         tracker_logs = logs_by_tracker_id.get(tracker.id, [])
         tracker_journals = journals_by_tracker_id.get(tracker.id, [])
 
-        current_math = _calculate_current_math(tracker, tracker_logs, tracker_journals, context)
-        streak_stats = _calculate_streak_stats(tracker, tracker_logs, tracker_journals, context)
-        daily_progress = _calculate_daily_progress(tracker, tracker_logs, context, (day_windows or {}).get(tracker.id))
+        calendar = replace(context, day_start_hour=0) if tracker.id in calendar_trackers else context
+        current_math = _calculate_current_math(tracker, tracker_logs, tracker_journals, calendar)
+        streak_stats = _calculate_streak_stats(tracker, tracker_logs, tracker_journals, calendar)
+        daily_progress = _calculate_daily_progress(tracker, tracker_logs, calendar, (day_windows or {}).get(tracker.id))
 
         if streak_stats.current > 0:
             active_streaks += 1

@@ -1,6 +1,6 @@
 import { Code2, Database, Info, LogOut, Monitor, Moon, Palette, Sun, User } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { WEEK_START_OPTIONS } from '../../constants/tracker';
+import { DAY_START_HOURS, WEEK_START_OPTIONS } from '../../constants/tracker';
 import { fetchSystemInfoApi } from '../../services/systemApi';
 import { useAppState } from '../../state/appState';
 import { getTimezoneOptions } from '../../utils/date';
@@ -238,7 +238,7 @@ function PreferencesTab() {
       <section>
         <h3 className={sectionTitleClass}>Часовий пояс</h3>
         <p className="mb-3 text-xs leading-5 text-gray-500">
-          Визначає, коли закінчується ваш день, тож серії та щоденні цілі скидаються о вашій півночі, а не о півночі за UTC.
+          Визначає, коли закінчується ваш день, тож серії та щоденні цілі скидаються за вашим часом, а не за UTC.
         </p>
         <label htmlFor="timezone" className="sr-only">
           Часовий пояс
@@ -292,6 +292,31 @@ function PreferencesTab() {
           })}
         </div>
         <p className="mt-2 text-xs text-gray-500">Діє для тижневих цілей і теплової карти регулярності.</p>
+      </section>
+
+      <section>
+        <h3 className={sectionTitleClass}>Новий день починається о</h3>
+        <p className="mb-3 text-xs leading-5 text-gray-500">
+          Записи до цієї години зараховуються за попередній день, а таймер іде до неї. Сон рахується за ранком
+          пробудження.
+        </p>
+        <label htmlFor="day-start" className="sr-only">
+          Новий день починається о
+        </label>
+        <select
+          id="day-start"
+          value={user?.day_start_hour ?? 0}
+          onChange={(event) => updatePreferences({ day_start_hour: Number(event.target.value) })}
+          className={inputClass}
+          data-testid="day-start"
+        >
+          {DAY_START_HOURS.map((hour) => (
+            <option key={hour} value={hour}>
+              {`${String(hour).padStart(2, '0')}:00`}
+              {hour === 0 ? ' (опівночі)' : ''}
+            </option>
+          ))}
+        </select>
       </section>
     </div>
   );

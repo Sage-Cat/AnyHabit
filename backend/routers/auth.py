@@ -110,6 +110,9 @@ def update_preferences(
     if payload.week_start is not None:
         current_user.week_start = payload.week_start
 
+    if payload.day_start_hour is not None:
+        current_user.day_start_hour = payload.day_start_hour
+
     if payload.username is not None:
         username = payload.username.strip()
         if not username:

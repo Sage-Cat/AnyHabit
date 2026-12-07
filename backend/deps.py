@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -100,3 +102,27 @@ def get_current_user(
 def get_period_context(current_user: models.User = Depends(get_current_user)) -> PeriodContext:
     """The calendar every analytics call for this request should use."""
     return PeriodContext.for_user(current_user)
+
+
+def calendar_trackers(db: Session, user_id: int) -> set[int]:
+    """Trackers of the user's sleep habits: a night counts on the calendar morning it ends on, whatever the day start.
+
+    As for the tracker's day states, an active habit speaks for its tracker before an archived one.
+    """
+    rows = (
+        db.query(models.CultivatedHabit.tracker_id, models.CultivatedHabit.kind)
+        .filter(models.CultivatedHabit.user_id == user_id, models.CultivatedHabit.tracker_id.isnot(None))
+        .order_by(models.CultivatedHabit.archived_at.isnot(None), models.CultivatedHabit.id)
+        .all()
+    )
+    kinds: dict[int, str] = {}
+    for tracker_id, kind in rows:
+        kinds.setdefault(tracker_id, kind)
+    return {tracker_id for tracker_id, kind in kinds.items() if kind == "sleep"}
+
+
+def tracker_context(db: Session, user_id: int, tracker_id: int, context: PeriodContext) -> PeriodContext:
+    """The calendar of one tracker: a sleep habit's tracker keeps midnight as its day's start."""
+    if context.day_start_hour and tracker_id in calendar_trackers(db, user_id):
+        return replace(context, day_start_hour=0)
+    return context

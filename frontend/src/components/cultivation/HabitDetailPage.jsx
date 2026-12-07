@@ -939,6 +939,9 @@ function HabitDetailPage() {
     try {
       const data = await fetchHabitApi(habitId, 90);
       setHabit(data);
+      // Before the day start the user's day is still yesterday, a day behind the device's calendar.
+      const today = data?.today?.date;
+      setMark((current) => (today && current.date > today ? { ...current, date: today } : current));
       // The habit analysis has no timezone; the overview does. Failure only
       // means the sleep form falls back to the browser's clock.
       fetchOverviewApi()

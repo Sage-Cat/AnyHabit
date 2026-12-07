@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..analytics import build_tracker_analytics
-from ..deps import get_current_user, get_db, get_period_context
+from ..deps import get_current_user, get_db, get_period_context, tracker_context
 from ..time_utils import PeriodContext, ensure_utc, utcnow
 from ..version import APP_VERSION
 
@@ -108,6 +108,7 @@ def _tracker_row(
     user_id: int,
     context: PeriodContext,
 ) -> dict:
+    context = tracker_context(db, user_id, tracker.id, context)
     logs = (
         db.query(models.HabitLog)
         .filter(models.HabitLog.tracker_id == tracker.id, models.HabitLog.user_id == user_id)

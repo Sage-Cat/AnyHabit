@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .. import cultivation as cv
 from .. import models, webhooks
 from ..deps import get_current_user, get_db
-from ..time_utils import PeriodContext, ensure_utc, resolve_timezone, utcnow
+from ..time_utils import PeriodContext, day_of, ensure_utc, resolve_timezone, user_day_start_hour, utcnow
 from .cultivation import _get_habit, _load, _require_write, _today, _writable_habit
 from .logs import _announce_streak_milestone
 
@@ -39,15 +39,16 @@ class TimerCheck(BaseModel):
 
 
 def _day_bounds(user: models.User, day: date) -> tuple[datetime, datetime]:
-    """A local calendar day as UTC instants, so a DST day keeps its real length."""
+    """The user's day, from their day start to the next, as UTC instants, so a DST day keeps its real length."""
     tz = resolve_timezone(user.timezone)
-    start = datetime.combine(day, time.min, tz)
-    end = datetime.combine(day + timedelta(days=1), time.min, tz)
+    start_at = time(user_day_start_hour(user))
+    start = datetime.combine(day, start_at, tz)
+    end = datetime.combine(day + timedelta(days=1), start_at, tz)
     return ensure_utc(start), ensure_utc(end)
 
 
 def _local_day(user: models.User, moment: datetime) -> date:
-    return ensure_utc(moment).astimezone(resolve_timezone(user.timezone)).date()
+    return day_of(ensure_utc(moment).astimezone(resolve_timezone(user.timezone)), user_day_start_hour(user))
 
 
 def _setup(db: Session, user: models.User, habit: models.CultivatedHabit) -> tuple[models.Tracker, int, dict]:
@@ -186,7 +187,7 @@ def close_run(
         minutes = own_minutes + max(goal - logged, 0.0)
     else:
         minutes = own_minutes + max(0.0, (end - started).total_seconds()) / 60
-    # The log must stay inside its day: a run cut at midnight is written a moment before it.
+    # The log must stay inside its day: a run cut at the day's end is written a moment before it.
     _write_own(db, user, tracker, timer, own, minutes, per, min(end, day_end - timedelta(microseconds=1)))
     timer.started_at = None
     if reason == "check":
@@ -225,7 +226,7 @@ def _state(db: Session, user: models.User, habit: models.CultivatedHabit, *, req
     running = timer is not None and timer.started_at is not None
     started = ensure_utc(timer.started_at) if running else None
     spec = cv.spec_for(data["staged"], today) or {}
-    # A check is shown only when it comes before the goal and midnight would end the run anyway.
+    # A check is shown only when it comes before the goal and the day's end would end the run anyway.
     check_at = _check_at(timer) if running else None
     if check_at is not None:
         stop = _day_bounds(user, _local_day(user, started))[1]
