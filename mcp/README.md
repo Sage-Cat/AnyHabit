@@ -205,7 +205,10 @@ counts as usual. `today.pending` is true while an active, not paused habit (not 
 expected on `today.pending_for` has no record for it; before 06:00 an evening habit still
 waits for the evening before. An accumulating habit counted in minutes or hours has a
 timer (`get_habit_timers`): a pause writes the run to that day's record, at the day's goal
-it stops by itself and the day is done, and a run never goes past midnight.
+it stops by itself and the day is done, and a run never goes past the day's end.
+`update_preferences(day_start_hour=…)` (0–6, default 0) moves the day's start: a log
+before that hour counts for the day before and a timer runs until it; a night keeps the
+morning it ends on, and an evening habit still waits until 06:00.
 `set_habit_timer_total` sets the day's total (the slider in the web UI); below the goal the
 day is not done again. With `set_habit_timer_check` a running timer asks every so many
 minutes whether the user still works (`check_at`); unanswered by `check_answer_by`, the run

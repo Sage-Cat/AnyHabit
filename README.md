@@ -91,7 +91,7 @@
 ## ✨ Key Features
 
 * **Three Tracking Modes:** Quit something, build something, or simply tick a box each period.
-* **Your Time Zone:** Days roll over at your midnight, not the server's.
+* **Your Time Zone:** Days roll over at your midnight, not the server's — or at a later hour you choose (up to 06:00), so a late night still counts for the day before.
 * **Categories & Archive:** Organize with custom categories, and archive finished trackers without losing their history.
 * **Accounts & Groups:** Private accounts, plus family/friend groups for shared trackers.
 * **Shared Trackers:** Assign group members to one tracker and compare progress per participant.

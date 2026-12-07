@@ -55,8 +55,8 @@ curl -b cookies.txt http://localhost:8000/auth/me
 | `POST` | `/auth/register` | Create an account. Password must be ≥ 8 characters. |
 | `POST` | `/auth/login` | Sign in. Throttled after 10 failures per identifier. |
 | `POST` | `/auth/logout` | Clear the session cookie |
-| `GET` | `/auth/me` | Current user, including `timezone` and `week_start` |
-| `PATCH` | `/auth/me` | Update `timezone`, `week_start` and/or `username` |
+| `GET` | `/auth/me` | Current user, including `timezone`, `week_start` and `day_start_hour` |
+| `PATCH` | `/auth/me` | Update `timezone`, `week_start`, `day_start_hour` (0–6: the hour a new day starts) and/or `username` |
 | `POST` | `/auth/password` | Change password (`current_password`, `new_password`) |
 | `DELETE` | `/auth/me?confirm_username=<name>` | Permanently delete the account and everything it owns |
 
