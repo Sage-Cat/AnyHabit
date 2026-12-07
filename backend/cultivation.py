@@ -912,6 +912,14 @@ def build_days(
     if not starts:
         return []
     days, current = [], min(starts)
+    # A habit created paused starts on its first active day: the pause before it is no part of its history.
+    while (
+        current <= until
+        and current not in observations
+        and current not in marks
+        and (spec_for(versions, current) or {}).get(PAUSED)
+    ):
+        current += timedelta(days=1)
     while current <= until:
         days.append(
             classify(
