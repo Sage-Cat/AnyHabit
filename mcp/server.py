@@ -74,12 +74,18 @@ def update_preferences(
     timezone: str | None = None,
     week_start: WeekStart | None = None,
     username: str | None = None,
+    day_start_hour: int | None = None,
 ) -> dict[str, Any]:
-    """Update current-user preferences. Only supplied fields are changed."""
+    """Update current-user preferences. Only supplied fields are changed.
+
+    day_start_hour (0–6) is when the user's day starts: a log before it counts
+    for the day before, and a habit timer runs until it. Sleep keeps the morning it ends on.
+    """
     payload = _without_none(
         timezone=timezone,
         week_start=week_start,
         username=username,
+        day_start_hour=day_start_hour,
     )
     if not payload:
         raise ValueError("Provide at least one preference to update.")
