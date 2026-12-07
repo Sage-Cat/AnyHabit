@@ -25,6 +25,10 @@ def server(monkeypatch: pytest.MonkeyPatch):
             calls.append(("PUT", path, kwargs))
             return {}
 
+        def patch(self, path, **kwargs):
+            calls.append(("PATCH", path, kwargs))
+            return {}
+
     monkeypatch.setattr(module, "api", StubApi())
     module.calls = calls
     return module
@@ -150,3 +154,10 @@ def test_timer_tools_reach_the_habit_timer(server):
         ("POST", "/cultivation/habits/5/timer/confirm", {}),
         ("PUT", "/cultivation/habits/5/timer/check", {"json_body": {"minutes": 20}}),
     ]
+
+
+def test_day_start_is_a_preference(server):
+    server.update_preferences(day_start_hour=5)
+    assert server.calls[-1] == ("PATCH", "/auth/me", {"json_body": {"day_start_hour": 5}})
+    server.update_preferences(day_start_hour=0)
+    assert server.calls[-1][2]["json_body"] == {"day_start_hour": 0}

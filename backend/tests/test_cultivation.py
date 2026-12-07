@@ -1538,6 +1538,83 @@ def main() -> int:
         == (run_midnight, "day"),
     )
 
+    print("\n[4e2] Day start and a habit created paused")
+    from backend import time_utils as tu
+
+    small_hours = datetime(2026, 12, 8, 2, 0, tzinfo=TZ)  # a Tuesday
+    check(
+        "before the day start a moment is still the day before",
+        tu.day_of(small_hours, 5) == date(2026, 12, 7)
+        and tu.day_of(small_hours.replace(hour=5), 5) == date(2026, 12, 8)
+        and tu.day_of(small_hours, 0) == date(2026, 12, 8),
+    )
+    late_ctx = tu.PeriodContext(timezone_name="Europe/Kyiv", day_start_hour=5)
+    day_begins = tu.period_start(small_hours, "day", late_ctx)
+    check(
+        "the period maths runs from the day start",
+        tu.local_date_key(small_hours, late_ctx) == "2026-12-07"
+        and day_begins == datetime(2026, 12, 7, 5, 0, tzinfo=TZ)
+        and tu.shift_period(day_begins, "day", 1, late_ctx) == datetime(2026, 12, 8, 5, 0, tzinfo=TZ)
+        and tu.periods_between(datetime(2026, 12, 7, 6, 0, tzinfo=TZ), small_hours, "day", late_ctx) == 0
+        and tu.period_start(datetime(2026, 12, 7, 3, 0, tzinfo=TZ), "week", late_ctx)
+        == datetime(2026, 11, 30, 5, 0, tzinfo=TZ),
+        f"{day_begins}",
+    )
+    check(
+        "a day start out of range or missing is midnight",
+        tu.user_day_start_hour(type("U", (), {"day_start_hour": 9})()) == 0
+        and tu.user_day_start_hour(type("U", (), {"day_start_hour": None})()) == 0
+        and tu.user_day_start_hour(type("U", (), {"day_start_hour": 5})()) == 5,
+    )
+    gap_ctx = tu.PeriodContext(timezone_name="Europe/Kyiv", day_start_hour=3)  # 03:00 → 04:00 on 29.03.2026
+    cursor = tu.period_start(datetime(2026, 3, 28, 12, 0, tzinfo=TZ), "day", gap_ctx)
+    bounds = []
+    for _ in range(4):
+        bounds.append(cursor.astimezone(TZ))
+        cursor = tu.add_period(cursor, "day", gap_ctx)
+    check(
+        "a day starting in the spring DST gap leaves the later days on the hour",
+        [b.strftime("%d %H:%M") for b in bounds] == ["28 03:00", "29 04:00", "30 03:00", "31 03:00"]
+        and [tu.local_date_key(b, gap_ctx) for b in bounds] == ["2026-03-28", "2026-03-29", "2026-03-30", "2026-03-31"],
+        str([b.isoformat() for b in bounds]),
+    )
+    night_owl = {"done_by": "01:00"}
+    check(
+        "a deadline before the day start is in the small hours of the same day",
+        cv._meets("boolean", cv.Observation(events=1, first_at=time(0, 30), first_late=True, day_start=5), night_owl, None)
+        and not cv._meets(
+            "boolean", cv.Observation(events=1, first_at=time(1, 30), first_late=True, day_start=5), night_owl, None
+        )
+        and cv._meets("boolean", cv.Observation(events=1, first_at=time(0, 30)), night_owl, None),
+    )
+    eve = versions((D0, {"name": "Eve", "stage": "formation", "level": {"done_by": "21:00"}}))
+    morn = versions((D0, {"name": "Morn", "stage": "formation", "level": {"done_by": "09:00"}}))
+    check(
+        "with a later day start an evening habit still waits for the evening before, not two days back",
+        cv.current_day("boolean", eve, date(2026, 12, 7), time(2, 0), 5) == date(2026, 12, 7)
+        and cv.current_day("boolean", eve, date(2026, 12, 8), time(5, 30), 5) == date(2026, 12, 7)
+        and cv.current_day("boolean", morn, date(2026, 12, 7), time(2, 0), 5) == date(2026, 12, 7),
+    )
+
+    held_spec = {"name": "Held", "stage": "formation", "start_date": D0.isoformat()}
+    held_vers = versions((D0, {**held_spec, cv.PAUSED: True}), (D0 + timedelta(days=5), held_spec))
+    held_days = cv.build_days("boolean", held_vers, {}, {}, [], D0 + timedelta(days=7))
+    check(
+        "a habit created paused starts on its first active day",
+        [d.date for d in held_days][:1] == [D0 + timedelta(days=5)] and len(held_days) == 3,
+        str([d.date for d in held_days]),
+    )
+    early_obs = {D0 + timedelta(days=2): cv.Observation(events=1, amount=1)}
+    check(
+        "a record made during that pause still shows",
+        cv.build_days("boolean", held_vers, early_obs, {}, [], D0 + timedelta(days=7))[0].date == D0 + timedelta(days=2),
+    )
+    later_pause = versions((D0, held_spec), (D0 + timedelta(days=2), {**held_spec, cv.PAUSED: True}))
+    check(
+        "a pause after the start stays in the history",
+        cv.build_days("boolean", later_pause, {}, {}, [], D0 + timedelta(days=4))[0].date == D0,
+    )
+
     print("\n[4f] State maps")
 
     def arc(graph, src, dst):
@@ -3851,6 +3928,128 @@ def main() -> int:
                 and short_done.get("missed_at") is None,
                 f"{short_fresh} {short_done}",
             )
+
+        print("\n[5y] Day start")
+        early = TestClient(app)
+        early.post("/auth/register", json={"username": "early", "email": "early@example.com", "password": "early-pass"})
+        check(
+            "the day start is a preference from 0 to 6 o'clock",
+            early.patch("/auth/me", json={"day_start_hour": 7}).status_code == 422
+            and early.patch("/auth/me", json={"day_start_hour": -1}).status_code == 422
+            and early.get("/auth/me").json().get("day_start_hour") == 0
+            and early.patch("/auth/me", json={"day_start_hour": 5}).json().get("day_start_hour") == 5,
+        )
+        # A whole-hour zone where it is now 02:xx, so the checks hold at any hour of the run.
+        offset = (2 - datetime.now(ZoneInfo("UTC")).hour) % 24
+        offset = offset - 24 if offset > 14 else offset
+        zone = ZoneInfo(f"Etc/GMT{-offset:+d}" if offset else "Etc/GMT")
+        early.patch("/auth/me", json={"timezone": zone.key})
+        calendar = datetime.now(zone).date()
+        previous = calendar - timedelta(days=1)
+
+        def early_habit(name: str, kind: str, spec: dict) -> dict:
+            return early.post(
+                "/cultivation/habits",
+                json={
+                    "kind": kind,
+                    "spec": {"name": name, "stage": "formation", "start_date": (calendar - timedelta(days=3)).isoformat(), **spec},
+                    "reason": "day start test",
+                    "effective_from": (calendar - timedelta(days=3)).isoformat(),
+                },
+            ).json()
+
+        def early_day(habit_id: int, day: date) -> dict:
+            days = early.get(f"/cultivation/habits/{habit_id}/days", params={"start": day.isoformat()}).json()
+            return next((d for d in days if d["date"] == day.isoformat()), {})
+
+        walks = early_habit("Walks", "build", {"unit": "кроків", "level": {"min_amount": 100}})
+        early.post(f"/trackers/{walks['tracker']['id']}/logs/", json={"amount": 150})
+        walks_now = early.get(f"/cultivation/habits/{walks['id']}").json()
+        walk_cells = [
+            cell
+            for week in early.get(f"/trackers/{walks['tracker']['id']}/analytics").json()["build_heatmap"]["columns"]
+            for cell in week
+            if not cell["is_filler"]
+        ]
+        check(
+            "before the day start it is still yesterday and a log counts for it",
+            walks_now["today"]["date"] == previous.isoformat()
+            and early_day(walks["id"], previous).get("amount") == 150
+            and early_day(walks["id"], previous).get("status") == "success",
+            f"{walks_now['today']} {early_day(walks['id'], previous)}",
+        )
+        check(
+            "the tracker's heatmap counts that log on the same day and ends on it",
+            walk_cells[-1]["date"] == previous.isoformat() and walk_cells[-1]["amount"] == 150,
+            str(walk_cells[-1:]),
+        )
+
+        evening = early_habit("Lights out", "boolean", {"level": {"done_by": "21:00"}, "tolerance": {"done_by": "22:00"}})
+        early.post(f"/trackers/{evening['tracker']['id']}/logs/", json={"amount": 1})
+        evening_now = early.get(f"/cultivation/habits/{evening['id']}").json()
+        evening_day = early_day(evening["id"], previous)
+        check(
+            "an evening habit done in the small hours still counts late for the evening before",
+            evening_now["today"]["pending_for"] == previous.isoformat()
+            and evening_day.get("first_next_day") is True
+            and evening_day.get("status") == "fail",
+            f"{evening_now['today']} {evening_day}",
+        )
+
+        focus = early_habit("Focus", "build", {"unit": "хв", "level": {"min_amount": 600}})
+        early.post(f"/cultivation/habits/{focus['id']}/timer/start")
+        with SessionLocal() as session:
+            row = session.query(db_models.CultivationTimer).filter_by(habit_id=focus["id"]).one()
+            row.started_at = datetime.combine(previous, time(23, 30), zone).astimezone(ZoneInfo("UTC"))
+            session.commit()
+        focus_timer = next(t for t in early.get("/cultivation/timers").json() if t["habit_id"] == focus["id"])
+        check(
+            "a timer goes on past midnight until the day start, on its own day",
+            focus_timer.get("running") is True and focus_timer.get("date") == previous.isoformat(),
+            str(focus_timer),
+        )
+        early.post(f"/cultivation/habits/{focus['id']}/timer/pause")
+
+        rest = early_habit("Rest", "sleep", {"level": {"wake_by": "09:00", "min_sleep_h": 7}})
+        rested = early.post(
+            f"/cultivation/habits/{rest['id']}/sleep",
+            json={"bedtime": f"{previous.isoformat()}T22:00:00", "wake": f"{calendar.isoformat()}T01:30:00"},
+        ).json()
+        rest_cells = [
+            cell
+            for week in early.get(f"/trackers/{rest['tracker']['id']}/analytics").json()["build_heatmap"]["columns"]
+            for cell in week
+            if not cell["is_filler"]
+        ]
+        check(
+            "a night keeps the morning it ends on, even before the day start, on its heatmap too",
+            (rested.get("day") or {}).get("date") == calendar.isoformat()
+            and rest_cells[-1]["date"] == calendar.isoformat()
+            and rest_cells[-1]["amount"] == 3.5
+            and rest_cells[-1].get("status") == "fail",
+            f"{rested} {rest_cells[-2:]}",
+        )
+        # From 02:00 the day has begun, yet the night that ended at 01:30 is still this morning's.
+        early.patch("/auth/me", json={"day_start_hour": 2})
+        rest_row = next(
+            row
+            for row in early.get("/dashboard/summary").json()["impact_rows"]
+            if row["tracker"]["id"] == rest["tracker"]["id"]
+        )
+        rest_today = early.get(f"/trackers/{rest['tracker']['id']}/analytics").json()["daily_progress"]
+        check(
+            "the dashboard counts a night before the day start on the same morning as its tracker",
+            rest_today["total"] == 3.5 and rest_row["progress_percentage"] == rest_today["percentage"] > 0,
+            f"{rest_row['progress_percentage']} {rest_today}",
+        )
+
+        early.patch("/auth/me", json={"day_start_hour": 0})
+        check(
+            "back at midnight the same log counts for the new day: nothing stored moved",
+            early.get(f"/cultivation/habits/{walks['id']}").json()["today"]["date"] == calendar.isoformat()
+            and early_day(walks["id"], calendar).get("amount") == 150
+            and early_day(walks["id"], previous).get("status") == "no_data",
+        )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 

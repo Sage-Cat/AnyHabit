@@ -138,6 +138,23 @@ try {
   await page.waitForSelector('text=Параметри збережено', { timeout: 10000 });
   check('timezone preference saved', true);
 
+  const dayStartSaved = page.waitForResponse(
+    (response) => response.url().endsWith('/auth/me') && response.request().method() === 'PATCH'
+  );
+  await page.selectOption('[data-testid="day-start"]', '5');
+  const dayStartReply = await (await dayStartSaved).json();
+  const dayStartShown = await page
+    .waitForFunction(() => document.querySelector('[data-testid="day-start"]')?.value === '5', null, { timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check(
+    'the day start is chosen in the settings',
+    dayStartReply.day_start_hour === 5 && dayStartShown,
+    JSON.stringify(dayStartReply)
+  );
+  await page.selectOption('[data-testid="day-start"]', '0');
+  await page.waitForTimeout(300);
+
   await page.getByRole('button', { name: /^Темна/ }).click();
   await page.waitForTimeout(400);
   const isDark = await page.evaluate(() => document.documentElement.classList.contains('theme-dark'));
