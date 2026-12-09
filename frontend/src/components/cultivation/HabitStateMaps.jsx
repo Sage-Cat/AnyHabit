@@ -8,6 +8,8 @@ const ARROW = 9;
 const LINE = 13;
 // The width of one character of an arc's label, rounded up, to keep labels between the nodes.
 const CHAR_WIDTH = 5.6;
+// On a wide card a map grows up to this many times its drawn width, centred; larger, its circles get too big.
+const MAX_SCALE = 1.5;
 
 // The stages left to right, a failed formation below them; a bend bulges an arc to the left of its direction.
 const STAGE_LAYOUT = {
@@ -286,7 +288,13 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
   const initTarget = nodes[layout.first];
 
   return (
-    <figure style={{ flex: `1 1 ${width}px`, maxWidth: width, minWidth: `min(100%, ${Math.round(width * 0.8)}px)` }}>
+    <figure
+      style={{
+        flex: `1 1 ${width}px`,
+        maxWidth: Math.round(width * MAX_SCALE),
+        minWidth: `min(100%, ${Math.round(width * 0.8)}px)`
+      }}
+    >
       <figcaption className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</figcaption>
       <div ref={scroller} className="overflow-x-auto">
         <div style={{ minWidth: Math.round(width * 0.8) }}>
@@ -479,7 +487,7 @@ export default function HabitStateMaps({ habit }) {
         </p>
       )}
       {machine && (
-        <div className="flex flex-wrap gap-x-10 gap-y-6">
+        <div className="flex flex-wrap justify-center gap-x-10 gap-y-6">
           <StateDiagram
             graph={machine.stages}
             layout={STAGE_LAYOUT}
