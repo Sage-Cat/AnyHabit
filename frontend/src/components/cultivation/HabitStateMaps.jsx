@@ -10,6 +10,9 @@ const LINE = 13;
 const CHAR_WIDTH = 5.6;
 // On a wide card a map grows up to this many times its drawn width, centred; larger, its circles get too big.
 const MAX_SCALE = 1.5;
+// The two maps stand side by side, at one scale, while both fit at this scale; smaller, they stand one under
+// another, and a map scrolls sideways where even this is too wide.
+const MIN_SCALE = 0.75;
 
 // The stages left to right, a failed formation below them; a bend bulges an arc to the left of its direction.
 const STAGE_LAYOUT = {
@@ -290,14 +293,14 @@ function StateDiagram({ graph, layout, testId, title, nodeTip, nodeClass }) {
   return (
     <figure
       style={{
-        flex: `1 1 ${width}px`,
+        flex: `${width} 1 ${Math.round(width * MIN_SCALE)}px`,
         maxWidth: Math.round(width * MAX_SCALE),
-        minWidth: `min(100%, ${Math.round(width * 0.8)}px)`
+        minWidth: `min(100%, ${Math.round(width * MIN_SCALE)}px)`
       }}
     >
       <figcaption className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</figcaption>
       <div ref={scroller} className="overflow-x-auto">
-        <div style={{ minWidth: Math.round(width * 0.8) }}>
+        <div style={{ minWidth: Math.round(width * MIN_SCALE) }}>
           <svg
             ref={picture}
             viewBox={`0 ${viewTop} ${width} ${height}`}
