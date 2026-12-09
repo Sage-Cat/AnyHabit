@@ -1044,6 +1044,28 @@ try {
     phoneFit.right <= 390 && phoneFit.inside,
     JSON.stringify(phoneFit)
   );
+  await page.setViewportSize({ width: 2200, height: 1000 });
+  const wideFit = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="habit-state-maps"]');
+    const style = getComputedStyle(card);
+    const box = card.getBoundingClientRect();
+    const left = box.left + parseFloat(style.paddingLeft);
+    const right = box.right - parseFloat(style.paddingRight);
+    const figures = [...card.querySelectorAll('figure')].map((figure) => figure.getBoundingClientRect());
+    const rows = Object.values(Object.groupBy(figures, (at) => Math.round(at.top)));
+    return {
+      widths: figures.map((at) => Math.round(at.width)),
+      gaps: rows.map((row) => [Math.round(row[0].left - left), Math.round(right - row[row.length - 1].right)])
+    };
+  });
+  check(
+    'on a wide card the state maps grow and each row stands in the middle',
+    wideFit.widths.length === 2 &&
+      wideFit.widths[0] > 780 &&
+      wideFit.widths[0] <= 1170 &&
+      wideFit.gaps.every(([before, after]) => Math.abs(before - after) <= 2),
+    JSON.stringify(wideFit)
+  );
   await page.setViewportSize(wideViewport);
 
   const laterTrackerId = await page.evaluate(async () => {
