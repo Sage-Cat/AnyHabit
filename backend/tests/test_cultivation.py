@@ -152,6 +152,13 @@ def main() -> int:
         cv.build_days("build", build, short, {d: {"status": "fail", "reason": "x"}}, [], d, unit="хв")[-1].status
         == "fail",
     )
+    day_off = {d: {"status": "exception", "reason": "x"}}
+    off = cv.build_days("build", build, short, day_off, [], d, today=d + timedelta(days=1), unit="хв")
+    check(
+        "a day off keeps a short timer entry from failing and is no deviation",
+        (off[-1].status, off[-1].met) == ("exception", None) and cv.find_episodes(off, build) == [],
+        off[-1].status,
+    )
     banded = {**build_spec, "tolerance": {"min_amount": 4}}
     within = cv.build_days("build", versions((D0, banded)), short, {}, [], d, unit="хв")[-1]
     check("timed habit: today within the tolerance is a success", within.status == "success" and bool(within.warning))
@@ -1925,6 +1932,32 @@ def main() -> int:
             json={"date": (local_today + timedelta(days=2)).isoformat(), "status": "fail", "reason": "x"},
         )
         check("future marks rejected", future.status_code == 422)
+        ahead = (local_today + timedelta(days=3)).isoformat()
+        planned_ok = all(
+            client.post(
+                f"/cultivation/habits/{hid}/marks", json={"date": ahead, "status": state, "reason": "x"}
+            ).status_code
+            == 422
+            for state in ("success", "minimum")
+        )
+        check("a future day takes no verdict but an exception", planned_ok)
+        day_off = client.post(
+            f"/cultivation/habits/{hid}/marks",
+            json={"date": ahead, "status": "exception", "reason": "свята"},
+        )
+        check(
+            "a day off is marked ahead",
+            day_off.status_code == 201
+            and day_off.json()["status"] == "exception"
+            and day_off.json()["planned"] is True
+            and day_off.json()["reason"] == "свята",
+            day_off.text[:200],
+        )
+        too_far = client.post(
+            f"/cultivation/habits/{hid}/marks",
+            json={"date": (local_today + timedelta(days=400)).isoformat(), "status": "exception", "reason": "x"},
+        )
+        check("a day off more than a year ahead is refused", too_far.status_code == 422, too_far.text[:200])
         marked = client.post(
             f"/cultivation/habits/{hid}/marks",
             json={"date": local_today.isoformat(), "status": "exception", "reason": "поїздка"},
@@ -1945,6 +1978,20 @@ def main() -> int:
                 {"date": failed_day.isoformat(), "status": "fail", "reason": "пізно ліг"},
             ],
             str(listed.get("recent_marks")),
+        )
+        check(
+            "a day off marked ahead waits apart from the recent marks",
+            listed["planned_marks"] == [{"date": ahead, "status": "exception", "reason": "свята"}]
+            and all(d["date"] <= local_today.isoformat() for d in client.get(f"/cultivation/habits/{hid}/days").json()),
+            str(listed.get("planned_marks")),
+        )
+        unplanned = client.post(f"/cultivation/habits/{hid}/marks", json={"date": ahead, "status": "clear"})
+        check(
+            "a day off marked ahead can be removed",
+            unplanned.status_code == 201
+            and unplanned.json()["status"] == "no_data"
+            and next(h for h in client.get("/cultivation/habits").json() if h["id"] == hid)["planned_marks"] == [],
+            unplanned.text[:200],
         )
         heatmap = client.get(f"/trackers/{habit['tracker']['id']}/analytics").json()["build_heatmap"]
         cells = {cell["date"]: cell for week in heatmap["columns"] for cell in week if not cell["is_filler"]}
