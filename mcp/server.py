@@ -685,6 +685,8 @@ def mark_habit_day(habit_id: int, date: str, status: DayMarkStatus, reason: str 
     """Record the user's verdict for a day (e.g. an excused exception or a failure with unknown details).
 
     The latest mark wins; status=clear removes it. A reason is required except for clear.
+    A day yet to come takes only status=exception (a planned day off) or clear; such marks
+    are listed in planned_marks until their day comes.
     """
     return api.post(
         f"/cultivation/habits/{habit_id}/marks",
