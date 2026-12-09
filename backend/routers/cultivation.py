@@ -210,6 +210,7 @@ def _versions(db: Session, habit: models.CultivatedHabit) -> list[dict]:
 
 
 RECENT_MARKS = 10  # as many as the tracker's recent entries table shows
+PLANNED_MARK_DAYS = 366  # how far ahead a day off can be marked
 
 
 def _marks(db: Session, habit: models.CultivatedHabit) -> dict[date, dict]:
@@ -559,7 +560,13 @@ def _analyse(
         # A day marked by hand has no log, so the tracker's recent entries list these beside its logs.
         "recent_marks": [
             {"date": day.isoformat(), "status": mark["status"], "reason": mark["reason"]}
-            for day, mark in sorted(marks.items(), reverse=True)[:RECENT_MARKS]
+            for day, mark in sorted(((d, m) for d, m in marks.items() if d <= today), reverse=True)[:RECENT_MARKS]
+        ],
+        # Days off marked ahead; each one counts once its day comes.
+        "planned_marks": [
+            {"date": day.isoformat(), "status": mark["status"], "reason": mark["reason"]}
+            for day, mark in sorted(marks.items())
+            if day > today
         ],
     }
 
@@ -583,6 +590,7 @@ def _compact(analysis: dict) -> dict:
         "integration",
         "readiness",
         "recent_marks",
+        "planned_marks",
     )
     out = {key: analysis[key] for key in keep}
     out["success_rate_30"] = analysis["rates"]["30"]["success_rate"]
@@ -1309,12 +1317,20 @@ def mark_day(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Record a manual verdict for one day (``clear`` removes the previous one)."""
+    """Record a manual verdict for one day (``clear`` removes the previous one).
+
+    A day yet to come takes only an exception (a planned day off) or its removal.
+    """
     author = _require_write(request)
     habit = _writable_habit(db, current_user, habit_id)
-    if payload.date > _today(current_user):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Не можна позначати майбутні дні")
-    _check_day("date", payload.date, _today(current_user))
+    today = _today(current_user)
+    planned = payload.date > today
+    if planned and payload.status not in ("exception", "clear"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Наперед можна позначити лише виняток",
+        )
+    _check_day("date", payload.date, today + timedelta(days=PLANNED_MARK_DAYS) if planned else today)
     if payload.status != "clear" and not payload.reason.strip():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Вкажіть причину позначки")
     db.add(
@@ -1327,6 +1343,16 @@ def mark_day(
         )
     )
     db.commit()
+    if planned:
+        state = "no_data" if payload.status == "clear" else payload.status
+        return {
+            "date": payload.date.isoformat(),
+            "status": state,
+            "status_label": cv.DAY_STATUS_LABELS[state],
+            "reason": payload.reason.strip(),
+            "marked": state != "no_data",
+            "planned": True,
+        }
     days = habit_days(habit_id, payload.date, payload.date, current_user, db)
     return days[0] if days else {"date": payload.date.isoformat(), "status": "no_data"}
 
