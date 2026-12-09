@@ -176,7 +176,8 @@ to `backend:8000`.
 - `archive_cultivated_habit`
 - `unarchive_cultivated_habit`
 
-Recording facts (sleep, day marks) works directly. Creating a passport,
+Recording facts (sleep, day marks) works directly; a day off can be marked
+ahead as an exception. Creating a passport,
 changing its goals or criteria, moving a stage or a level by hand and starting or ending minimum
 mode (which changes what counts as success) take `user_confirmed=true`, which
 the agent may pass only after the user approved that exact change; the API
