@@ -1045,25 +1045,44 @@ try {
     JSON.stringify(phoneFit)
   );
   await page.setViewportSize({ width: 2200, height: 1000 });
-  const wideFit = await page.evaluate(() => {
-    const card = document.querySelector('[data-testid="habit-state-maps"]');
-    const style = getComputedStyle(card);
-    const box = card.getBoundingClientRect();
-    const left = box.left + parseFloat(style.paddingLeft);
-    const right = box.right - parseFloat(style.paddingRight);
-    const figures = [...card.querySelectorAll('figure')].map((figure) => figure.getBoundingClientRect());
-    const rows = Object.values(Object.groupBy(figures, (at) => Math.round(at.top)));
-    return {
-      widths: figures.map((at) => Math.round(at.width)),
-      gaps: rows.map((row) => [Math.round(row[0].left - left), Math.round(right - row[row.length - 1].right)])
-    };
-  });
+  // Where the maps stand in their card: rows by top, each map's scale, and the room left and right of each row.
+  const stateMapRows = () =>
+    page.evaluate(() => {
+      const card = document.querySelector('[data-testid="habit-state-maps"]');
+      const style = getComputedStyle(card);
+      const box = card.getBoundingClientRect();
+      const left = box.left + parseFloat(style.paddingLeft);
+      const right = box.right - parseFloat(style.paddingRight);
+      const figures = [...card.querySelectorAll('figure')].map((figure) => {
+        const svg = figure.querySelector('svg');
+        const scroller = svg.parentElement.parentElement;
+        return {
+          id: svg.dataset.testid,
+          ...figure.getBoundingClientRect().toJSON(),
+          scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+          scrolls: scroller.scrollWidth > scroller.clientWidth + 1
+        };
+      });
+      const rows = Object.values(Object.groupBy(figures, (at) => Math.round(at.top)));
+      return {
+        order: figures.map((at) => at.id),
+        rows: rows.length,
+        scales: figures.map((at) => +at.scale.toFixed(3)),
+        scrolls: figures.some((at) => at.scrolls),
+        gaps: rows.map((row) => [Math.round(row[0].left - left), Math.round(right - row[row.length - 1].right)])
+      };
+    });
+  const sideBySide = (fit) =>
+    fit.rows === 1 &&
+    fit.order.join() === 'state-map-stages,state-map-levels' &&
+    Math.abs(fit.scales[0] - fit.scales[1]) < 0.01 &&
+    fit.scales[0] <= 1.5 &&
+    !fit.scrolls &&
+    fit.gaps.every(([before, after]) => Math.abs(before - after) <= 2);
+  const wideFit = await stateMapRows();
   check(
-    'on a wide card the state maps grow and each row stands in the middle',
-    wideFit.widths.length === 2 &&
-      wideFit.widths[0] > 780 &&
-      wideFit.widths[0] <= 1170 &&
-      wideFit.gaps.every(([before, after]) => Math.abs(before - after) <= 2),
+    'on a wide card the state maps grow and stand side by side, at one scale, in the middle',
+    sideBySide(wideFit) && wideFit.scales[0] > 1,
     JSON.stringify(wideFit)
   );
   await page.setViewportSize(wideViewport);
@@ -1391,7 +1410,13 @@ try {
         spec: {
           name,
           start_date: start,
-          levels: [{ streak_days: 7 }, { streak_days: 14 }, { streak_days: 30 }]
+          levels: [
+            { streak_days: 7 },
+            { streak_days: 14 },
+            { streak_days: 30 },
+            { streak_days: 60 },
+            { streak_days: 90 }
+          ]
         },
         effective_from: start,
         reason: 'e2e'
@@ -1418,6 +1443,14 @@ try {
     'there is no upgrade button for an automatic level',
     (await streakBlock.getByRole('button', { name: 'Підвищити рівень' }).count()) === 0
   );
+  const streakViewport = page.viewportSize();
+  await page.setViewportSize({ width: 2200, height: 1000 });
+  await page.goto(`${BASE}/tracker/${streakHabit.tracker.id}`, { waitUntil: 'networkidle' });
+  await page.locator('[data-testid="state-map-levels"]').waitFor();
+  const longFit = await stateMapRows();
+  check("a long ladder's map still stands beside the stage map", sideBySide(longFit), JSON.stringify(longFit));
+  await page.setViewportSize(streakViewport);
+  await page.goto(`${BASE}/practice/${streakHabit.id}`, { waitUntil: 'networkidle' });
   check(
     'the new level starts in formation',
     (await page.locator('[data-testid="habit-header"], body').first().innerText()).includes('Формування')
