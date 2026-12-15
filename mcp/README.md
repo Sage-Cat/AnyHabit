@@ -201,8 +201,11 @@ whose goal `done_by` is from 12:00 on is done for the evening before when it is
 logged after midnight and before 06:00 (judged by that evening's passport; a deadline
 before 06:00 is after midnight): that day shows `first_next_day`, and the tracker's
 own day runs from 06:00 to 06:00. A passport may set `weekdays` (1 is Monday, 7 is
-Sunday): the days a record is expected. It changes no judgement, a record on another day
-counts as usual. `today.pending` is true while an active, not paused habit (not a quit one)
+Sunday): the days a record is expected. Set `strict_weekdays: true` in a passport version
+to evaluate only those days from its effective date. The flag defaults to `false`.
+Days outside that version's schedule show as `off_schedule`. Logs and manual marks are
+retained, and evaluation windows, formation deadlines and streaks skip those days.
+`today.pending` is true while an active, not paused habit (not a quit one)
 expected on `today.pending_for` has no record for it; before 06:00 an evening habit still
 waits for the evening before. An accumulating habit counted in minutes or hours has a
 timer (`get_habit_timers`): a pause writes the run to that day's record, at the day's goal
