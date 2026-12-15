@@ -20,7 +20,7 @@ from ..deps import calendar_trackers, get_current_user, get_db, get_period_conte
 from ..security import generate_api_token, generate_webhook_secret
 from ..time_utils import PeriodContext, utcnow
 from ..version import APP_VERSION
-from .cultivation import evening_windows
+from .cultivation import evening_windows, tracker_evaluation_schedules
 
 router = APIRouter(prefix="/developer", tags=["developer"])
 
@@ -278,6 +278,7 @@ def prometheus_metrics(
         context,
         day_windows=evening_windows(db, current_user),
         calendar_trackers=calendar_trackers(db, current_user.id),
+        day_off_by_tracker=tracker_evaluation_schedules(db, current_user.id, tracker_ids),
     )
 
     lines: list[str] = [

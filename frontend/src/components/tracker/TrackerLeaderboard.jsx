@@ -48,12 +48,16 @@ function TrackerLeaderboard({ shareStats }) {
             <dl className="mt-4 space-y-3 text-sm text-stone-600">
               <div className="flex items-center justify-between rounded-2xl bg-white px-3 py-2">
                 <dt>Прогрес</dt>
-                <dd className="font-medium text-stone-900">{formatNumber(entry.dailyProgress.percentage, 0)}%</dd>
+                <dd className="font-medium text-stone-900">
+                  {entry.dailyProgress.scheduled ? `${formatNumber(entry.dailyProgress.percentage, 0)}%` : '—'}
+                </dd>
               </div>
               <div className="flex items-center justify-between rounded-2xl bg-white px-3 py-2">
                 <dt>Виконано</dt>
                 <dd className="font-medium text-stone-900">
-                  {formatNumber(entry.dailyProgress.total)} / {formatNumber(entry.dailyProgress.target)}
+                  {entry.dailyProgress.scheduled
+                    ? `${formatNumber(entry.dailyProgress.evaluatedTotal ?? entry.dailyProgress.total)} / ${formatNumber(entry.dailyProgress.target)}`
+                    : '—'}
                 </dd>
               </div>
               <div className="flex items-center justify-between rounded-2xl bg-white px-3 py-2">

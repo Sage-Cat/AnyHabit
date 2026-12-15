@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import cultivation as cv
 from .. import models, schemas
 from ..access import require_tracker_access
+from ..analytics import DayOff
 from ..deps import get_current_user, get_db, get_period_context
 from ..time_utils import PeriodContext, day_of, ensure_utc, resolve_timezone, user_day_start_hour, utcnow
 from .logs import create_log
@@ -427,7 +428,7 @@ def _attempt_out(data: dict, stage: str | None, level: int) -> dict:
         "start": ((att.start if att else None) or first).isoformat(),
         "formation_since": att.formation_since.isoformat() if forming else None,
         "deadline": att.deadline.isoformat() if running else None,
-        "day": (today - att.formation_since).days + 1 if running else None,
+        "day": att.formation_day if running else None,
         "days": att.formation_days if running else None,
         "failed_on": failed.isoformat() if failed else None,
         "level": level,
@@ -468,6 +469,7 @@ def _analyse(
     credit = cv.simulate_stages(habit.id, data["staged"], today).get(today)
     failed = bool(att and att.failed_on)
     paused = bool(spec.get(cv.PAUSED))
+    day_off = cv.off_schedule(today_spec, today)
     shown = {k: v for k, v in spec.items() if k != cv.PAUSED}
     ladder = cv.build_ladder(habit.kind, spec, stage, unit, att.streak if att else None, failed)
     attempt = _attempt_out(data, stage, level)
@@ -490,7 +492,7 @@ def _analyse(
         # Both machines as graphs: where the habit is and what moves it, with each move's condition.
         "machine": {
             "stages": cv.stage_map(spec, seen_days, episodes, today, ladder, attempt, paused, earned),
-            "levels": cv.level_map(ladder, stage, failed, paused, earned),
+            "levels": cv.level_map(ladder, stage, failed, paused, earned, day_off),
         }
         if spec
         else None,
@@ -553,13 +555,18 @@ def _analyse(
         "integration": integration,
         # Nothing moves a habit whose formation failed, so nothing is recommended either.
         "recommendation": cv.recommendation(spec, seen_days, episodes, today)
-        if spec and not failed and not paused
+        if spec and not (failed or paused or day_off)
         else None,
         "readiness": cv.stage_readiness(spec, seen_days, episodes, today, failed) if spec else None,
         "days": [d.as_dict() for d in days[-history_days:]] if history_days else [],
         # A day marked by hand has no log, so the tracker's recent entries list these beside its logs.
         "recent_marks": [
-            {"date": day.isoformat(), "status": mark["status"], "reason": mark["reason"]}
+            {
+                "date": day.isoformat(),
+                "status": mark["status"],
+                "reason": mark["reason"],
+                **({"off_schedule": True} if cv.off_schedule(cv.spec_for(versions, day), day) else {}),
+            }
             for day, mark in sorted(((d, m) for d, m in marks.items() if d <= today), reverse=True)[:RECENT_MARKS]
         ],
         # Days off marked ahead; each one counts once its day comes.
@@ -933,14 +940,46 @@ def _days_until(db: Session, user: models.User, habit: models.CultivatedHabit, u
     )
 
 
-def _tracker_habit(db: Session, user: models.User, tracker_id: int) -> models.CultivatedHabit | None:
+def _tracker_habit(db: Session, user_id: int, tracker_id: int) -> models.CultivatedHabit | None:
     """The user's habit fed by this tracker: an active one before an archived one."""
     return (
         db.query(models.CultivatedHabit)
-        .filter(models.CultivatedHabit.tracker_id == tracker_id, models.CultivatedHabit.user_id == user.id)
+        .filter(models.CultivatedHabit.tracker_id == tracker_id, models.CultivatedHabit.user_id == user_id)
         .order_by(models.CultivatedHabit.archived_at.isnot(None), models.CultivatedHabit.id)
         .first()
     )
+
+
+def _evaluation_schedule(db: Session, habit: models.CultivatedHabit) -> DayOff | None:
+    try:
+        versions = _versions(db, habit)
+        if any(v["spec"].get(cv.STRICT_WEEKDAYS) is True and v["spec"].get("weekdays") for v in versions):
+            return lambda day: cv.off_schedule(cv.spec_for(versions, day), day)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None  # an unreadable passport must not break generic tracker statistics
+    return None
+
+
+def tracker_evaluation_schedule(db: Session, user_id: int, tracker_id: int) -> DayOff | None:
+    habit = _tracker_habit(db, user_id, tracker_id)
+    return _evaluation_schedule(db, habit) if habit else None
+
+
+def tracker_evaluation_schedules(db: Session, user_id: int, tracker_ids: list[int]) -> dict[int, DayOff]:
+    habits = (
+        db.query(models.CultivatedHabit)
+        .filter(models.CultivatedHabit.user_id == user_id, models.CultivatedHabit.tracker_id.in_(tracker_ids))
+        .order_by(models.CultivatedHabit.archived_at.isnot(None), models.CultivatedHabit.id)
+        .all()
+    )
+    by_tracker = {}
+    for habit in habits:
+        by_tracker.setdefault(habit.tracker_id, habit)
+    return {
+        tracker_id: day_off
+        for tracker_id, habit in by_tracker.items()
+        if (day_off := _evaluation_schedule(db, habit)) is not None
+    }
 
 
 def _evening_window(db: Session, user: models.User, habit: models.CultivatedHabit) -> tuple[datetime, datetime] | None:
@@ -968,7 +1007,7 @@ def _evening_window(db: Session, user: models.User, habit: models.CultivatedHabi
 
 def tracker_evening_window(db: Session, user: models.User, tracker_id: int) -> tuple[datetime, datetime] | None:
     """The day window of the evening habit this tracker feeds, if it feeds one."""
-    habit = _tracker_habit(db, user, tracker_id)
+    habit = _tracker_habit(db, user.id, tracker_id)
     return _evening_window(db, user, habit) if habit is not None else None
 
 
@@ -999,7 +1038,7 @@ def tracker_day_states(
     is judged by. None when no readable habit feeds the tracker; a habit that
     has not started yet gives an empty dict, and its map is still one of day states.
     """
-    habit = _tracker_habit(db, user, tracker_id)
+    habit = _tracker_habit(db, user.id, tracker_id)
     if habit is None:
         return None
     tracker = _tracker_info(db, habit)
@@ -1345,10 +1384,13 @@ def mark_day(
     db.commit()
     if planned:
         state = "no_data" if payload.status == "clear" else payload.status
+        versions = _versions(db, habit)
+        off = cv.off_schedule(cv.spec_for(versions, payload.date), payload.date)
+        day_status = cv.OFF_SCHEDULE if off else state
         return {
             "date": payload.date.isoformat(),
-            "status": state,
-            "status_label": cv.DAY_STATUS_LABELS[state],
+            "status": day_status,
+            "status_label": cv.DAY_STATUS_LABELS[day_status],
             "reason": payload.reason.strip(),
             "marked": state != "no_data",
             "planned": True,
@@ -1603,6 +1645,7 @@ def vocabulary(_user: models.User = Depends(get_current_user)):
         "mark_statuses": list(cv.MARK_STATUSES),
         "kinds": list(cv.HABIT_KINDS),
         "spec_defaults": {
+            cv.STRICT_WEEKDAYS: False,
             "rules": cv.DEFAULT_RULES,
             "stabilization": cv.DEFAULT_STABILIZATION,
             "integration": cv.DEFAULT_INTEGRATION,

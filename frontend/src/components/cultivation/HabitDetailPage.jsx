@@ -146,11 +146,13 @@ function Calendar({ days, kind, onPick }) {
         })}
       </div>
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-        {Object.entries(DAY_STATUS_LABELS).map(([status, text]) => (
-          <li key={status} className="flex items-center gap-1.5">
-            <span className={`h-3 w-3 rounded-[3px] ${DAY_STATUS_STYLES[status]}`} /> {text}
-          </li>
-        ))}
+        {Object.entries(DAY_STATUS_LABELS)
+          .filter(([status]) => status !== 'off_schedule' || days.some((day) => day.status === status))
+          .map(([status, text]) => (
+            <li key={status} className="flex items-center gap-1.5">
+              <span className={`h-3 w-3 rounded-[3px] ${DAY_STATUS_STYLES[status]}`} /> {text}
+            </li>
+          ))}
         <li className="flex items-center gap-1.5">
           <span className={`h-3 w-3 rounded-[3px] ${WARNING_STYLE}`} /> {WARNING_LABEL}
         </li>

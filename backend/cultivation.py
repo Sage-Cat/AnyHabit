@@ -34,7 +34,9 @@ STAGE_LABELS = {
     "stabilization": "Стабілізація",
     "integrated": "Інтегрована",
 }
-DAY_STATUSES = ("success", "minimum", "fail", "exception", "open", "no_data", "unrated", "invalid")
+STRICT_WEEKDAYS = "strict_weekdays"
+OFF_SCHEDULE = "off_schedule"
+DAY_STATUSES = ("success", "minimum", "fail", "exception", "open", "no_data", "unrated", "invalid", OFF_SCHEDULE)
 DAY_STATUS_LABELS = {
     "success": "Успіх",
     "minimum": "Мінімум",
@@ -44,6 +46,7 @@ DAY_STATUS_LABELS = {
     "no_data": "Немає даних",
     "unrated": "Без критерію",
     "invalid": "Перевірити запис",
+    OFF_SCHEDULE: "За розкладом вихідний",
 }
 MARK_STATUSES = ("success", "minimum", "fail", "exception", "clear")
 HABIT_KINDS = ("sleep", "build", "boolean", "quit")
@@ -217,6 +220,8 @@ def validate_spec(kind: str, spec: dict) -> None:
         raise PassportError("paused: очікується true або false")
     if spec.get("priority") is not None:
         check_number("priority", spec["priority"])
+    if STRICT_WEEKDAYS in spec and not isinstance(spec[STRICT_WEEKDAYS], bool):
+        raise PassportError(f"{STRICT_WEEKDAYS}: очікується true або false")
     weekdays = spec.get("weekdays")
     if weekdays is not None:
         if not isinstance(weekdays, list) or not weekdays:
@@ -573,12 +578,13 @@ def deadline_minutes(done_by: str, evening: bool, day_start: int = 0) -> int:
 
 
 def scheduled_on(spec: dict | None, day: date) -> bool:
-    """Whether the habit is expected on ``day``: ``weekdays`` (1 is Monday) or every day.
-
-    The schedule only says when a record is awaited; a record on another day is judged as usual.
-    """
+    """Whether the habit is expected on ``day``: ``weekdays`` (1 is Monday) or every day."""
     weekdays = (spec or {}).get("weekdays")
     return not weekdays or day.isoweekday() in weekdays
+
+
+def off_schedule(spec: dict | None, day: date) -> bool:
+    return bool(spec and spec.get(STRICT_WEEKDAYS) is True and not scheduled_on(spec, day))
 
 
 def current_day(kind: str, versions: list[dict], today: date, now: time, day_start: int = 0) -> date:
@@ -831,6 +837,12 @@ def classify(
     elif obs.notes:
         result.reason = parse_note(obs.notes[-1])["reason"]
 
+    if off_schedule(spec, day):
+        result.status = OFF_SCHEDULE
+        if mark:
+            result.reason, result.marked = mark.get("reason", ""), True
+        return result
+
     if mark:
         result.status, result.reason = mark["status"], mark.get("reason", "")
         result.detail, result.marked = "позначено вручну", True
@@ -962,6 +974,8 @@ class Episode:
     confirmed: date | None = None
     reasons: list[str] = field(default_factory=list)
     _streak: int = 0
+    _days_off: int = 0
+    _days_off_at_first_ok: int = 0
 
     @property
     def kind(self) -> str:
@@ -969,15 +983,15 @@ class Episode:
 
     @property
     def days_to_first_ok(self) -> int | None:
-        return (self.first_ok - self.start).days if self.first_ok else None
+        return (self.first_ok - self.start).days - self._days_off_at_first_ok if self.first_ok else None
 
     @property
     def days_to_confirmed(self) -> int | None:
-        return (self.confirmed - self.start).days if self.confirmed else None
+        return self.elapsed(self.confirmed) if self.confirmed else None
 
     def elapsed(self, ref: date) -> int:
         """How long the deviation lasted: until recovery was confirmed, or so far."""
-        return ((self.confirmed or ref) - self.start).days
+        return ((self.confirmed or ref) - self.start).days - self._days_off
 
     def as_dict(self, ref: date) -> dict:
         return {
@@ -988,7 +1002,7 @@ class Episode:
             "confirmed": self.confirmed.isoformat() if self.confirmed else None,
             "days_to_first_ok": self.days_to_first_ok,
             "days_to_confirmed": self.days_to_confirmed,
-            "ongoing_days": None if self.confirmed else (ref - self.start).days,
+            "ongoing_days": None if self.confirmed else self.elapsed(ref),
             "reasons": self.reasons,
         }
 
@@ -1024,18 +1038,33 @@ def iter_episodes(days: list[Day], versions: list[dict]):
             if day.reason:
                 current.reasons.append(day.reason)
         elif met is True and current is not None:
-            current.first_ok = current.first_ok or day.date
+            if current.first_ok is None:
+                current.first_ok = day.date
+                current._days_off_at_first_ok = current._days_off
             current._streak += 1
             rules = section(spec_for(versions, day.date), "rules", DEFAULT_RULES)
             if current._streak >= int(rules["confirm_days"]):
                 current.confirmed = day.date
                 current = None
+        elif current is not None and day.status == OFF_SCHEDULE:
+            current._days_off += 1
         yield day, episodes
 
 
-def rate(days: list[Day], window: int, until: date) -> dict:
+def _evaluation_window(days: list[Day], window: int, until: date) -> tuple[date, list[Day]]:
+    """Look back by days, skipping dates explicitly out of the evaluation schedule."""
     since = until - timedelta(days=window - 1)
-    selected = [d for d in days if since <= d.date <= until]
+    end = bisect.bisect_right(days, until, key=lambda day: day.date)
+    start = end
+    while start and days[start - 1].date >= since:
+        start -= 1
+        if days[start].status == OFF_SCHEDULE:
+            since -= timedelta(days=1)
+    return since, days[start:end]
+
+
+def rate(days: list[Day], window: int, until: date) -> dict:
+    since, selected = _evaluation_window(days, window, until)
     counts = {status: 0 for status in DAY_STATUSES}
     for day in selected:
         counts[day.status] += 1
@@ -1065,10 +1094,16 @@ def recovery_summary(episodes: list[Episode], days: list[Day], ref: date, ok_day
     confirmed = [e.days_to_confirmed for e in episodes if e.confirmed]
     ongoing = next((e for e in episodes if e.confirmed is None), None)
     # An episode can be judged once it either recovered or has run past the allowed term.
-    judged = [e for e in episodes if e.first_ok or (ref - e.start).days > ok_days]
+    judged = [e for e in episodes if e.first_ok or e.elapsed(ref) > ok_days]
     in_term = [e for e in judged if e.first_ok and e.days_to_first_ok <= ok_days]
     observed = [d for d in days if d.status in ("success", "minimum", "fail")]
-    span = (observed[-1].date - observed[0].date).days + 1 if observed else 0
+    span = (
+        (observed[-1].date - observed[0].date).days
+        + 1
+        - sum(d.status == OFF_SCHEDULE for d in days if observed[0].date <= d.date <= observed[-1].date)
+        if observed
+        else 0
+    )
     last = next((e for e in reversed(episodes) if e.first_ok), None)
     return {
         "episodes": len(episodes),
@@ -1137,7 +1172,7 @@ def integration_check(spec: dict, days: list[Day], episodes: list[Episode], toda
     cfg = section(spec, "integration", DEFAULT_INTEGRATION)
     window = int(cfg["window_days"])
     stats = rate(days, window, today)
-    since = today - timedelta(days=window - 1)
+    since = date.fromisoformat(stats["since"])
     criteria = []
 
     observed_ok = stats["observed_days"] >= int(cfg["min_observed_days"])
@@ -1176,7 +1211,7 @@ def integration_check(spec: dict, days: list[Day], episodes: list[Episode], toda
     )
 
     allowed = int(cfg["max_recovery_days"])
-    judged = [e for e in window_episodes if e.first_ok or (today - e.start).days > allowed]
+    judged = [e for e in window_episodes if e.first_ok or e.elapsed(today) > allowed]
     if not judged:
         criteria.append(
             _criterion(
@@ -1189,7 +1224,7 @@ def integration_check(spec: dict, days: list[Day], episodes: list[Episode], toda
             )
         )
     else:
-        worst = max(e.days_to_first_ok if e.first_ok else (today - e.start).days for e in judged)
+        worst = max(e.days_to_first_ok if e.first_ok else e.elapsed(today) for e in judged)
         criteria.append(
             _criterion(
                 "recovery",
@@ -1255,8 +1290,8 @@ def recommendation(spec: dict, days: list[Day], episodes: list[Episode], today: 
         cfg = section(spec, "maintenance", DEFAULT_MAINTENANCE)
         stats = rate(days, int(cfg["window_days"]), today)
         ongoing = next((e for e in episodes if e.confirmed is None), None)
-        if ongoing and (today - ongoing.start).days > int(cfg["max_deviation_days"]):
-            return {"to": "stabilization", "reason": f"Відхилення триває {(today - ongoing.start).days} дн."}
+        if ongoing and ongoing.elapsed(today) > int(cfg["max_deviation_days"]):
+            return {"to": "stabilization", "reason": f"Відхилення триває {ongoing.elapsed(today)} дн."}
         if (
             stats["observed_days"] >= int(cfg["min_observed_days"])
             and stats["success_rate"] is not None
@@ -1395,7 +1430,7 @@ def stage_map(
     level = int(ladder.get("current") or 1)
 
     def live(src: str) -> bool:  # a move the criteria make by themselves can happen now
-        return current == src and not paused
+        return current == src and not paused and not off_schedule(spec, today)
 
     stab = section(spec, "stabilization", DEFAULT_STABILIZATION)
     window, need, need_rate = int(stab["window_days"]), int(stab["min_observed_days"]), float(stab["min_success_rate"])
@@ -1534,7 +1569,7 @@ def stage_map(
         kept = rate(days, int(keep["window_days"]), today)
         ongoing = next((e for e in episodes if e.confirmed is None), None)
         now = (
-            f"відхилення {(today - ongoing.start).days if ongoing else 0} дн., "
+            f"відхилення {ongoing.elapsed(today) if ongoing else 0} дн., "
             f"оцінено {kept['observed_days']} дн., {SUCCESS_ICON} {_pct(kept['success_rate'])}"
         )
     events.append(
@@ -1624,7 +1659,9 @@ def stage_map(
     }
 
 
-def level_map(ladder: dict, stage: str | None, failed: bool, paused: bool = False, earned: int = 0) -> dict:
+def level_map(
+    ladder: dict, stage: str | None, failed: bool, paused: bool = False, earned: int = 0, day_off: bool = False
+) -> dict:
     """The level machine: the rungs of the ladder and the moves between them.
 
     A rung with ``streak_days`` is reached by itself after that streak, any
@@ -1647,7 +1684,7 @@ def level_map(ladder: dict, stage: str | None, failed: bool, paused: bool = Fals
                 f"{int(reach)} дн. без зриву поспіль → формування",
                 True,
                 True,
-                here and not failed and not paused and stage != "planned",
+                here and not (failed or paused or day_off) and stage != "planned",
                 now=f"серія {streak} дн." if here else None,
                 progress=f"{streak}/{int(reach)}" if here else None,
             )
@@ -1727,11 +1764,21 @@ class AttemptDay:
     failed_on: date | None  # the day formation ran out of time, once it did
     level: int
     formation_days: int
+    formation_day: int
+    deadline: date | None
     streak: int = 0  # successful days in a row that count towards the next level
 
-    @property
-    def deadline(self) -> date | None:
-        return self.formation_since + timedelta(days=self.formation_days - 1) if self.formation_since else None
+
+def _formation_deadline(spec: dict, today: date, dates: list[date], limit: int) -> date:
+    if len(dates) >= limit:
+        return dates[limit - 1]
+    left = limit - len(dates)
+    if spec.get(STRICT_WEEKDAYS) is not True or not spec.get("weekdays"):
+        return today + timedelta(days=left)
+    while left:
+        today += timedelta(days=1)
+        left -= not off_schedule(spec, today)
+    return today
 
 
 def clip_attempt(days: list[Day], versions: list[dict], start: date | None) -> tuple[list[Day], list[Episode]]:
@@ -1782,6 +1829,8 @@ def staged_versions(
     source: dict | None = None
     attempt_start: date | None = None
     since: date | None = None
+    formation_dates: list[date] = []
+    deadline: date | None = None
     failed: date | None = None
     level: int | None = None  # the level the habit has, derived: a streak may have raised it
     previous_stored: int | None = None
@@ -1849,7 +1898,7 @@ def staged_versions(
             status = today_status = days[index].status
             if status == "success":
                 streak += 1
-            elif status not in ("no_data", "open") or current < today:
+            elif status != OFF_SCHEDULE and (status not in ("no_data", "open") or current < today):
                 streak = 0  # only today may still be open
         if source is None:
             current += timedelta(days=1)
@@ -1873,13 +1922,14 @@ def staged_versions(
             spec = apply_rung(spec, level)
         spec["stage"] = stage
         paused = bool(stored.get(PAUSED))
+        day_off = off_schedule(spec, current)
         if stage == "planned" or paused:
             streak = 0  # a day before the start, or a paused one, counts for nothing
         levels = spec.get("levels") or []
         for move, origin in moves:
             # A move from the level button holds only if the habit has that level (counting a rise it earned today).
             reach = levels[level].get("streak_days") if level < len(levels) else None
-            rises = reach is not None and not failed and stage != "planned" and streak >= int(reach)
+            rises = reach is not None and not (failed or day_off) and stage != "planned" and streak >= int(reach)
             if level + (1 if rises else 0) == move.get("from"):
                 target = min(int(move["to"]), len(levels) or 1)
                 if level_log is not None:
@@ -1891,7 +1941,14 @@ def staged_versions(
             streak = 1 if today_status == "success" else 0  # counted again from the day of the move
         autoed = False
         goal = levels[level].get("streak_days") if level is not None and level < len(levels) else None
-        if goal is not None and not failed and not paused and stage != "planned" and streak >= int(goal):
+        if (
+            goal is not None
+            and not failed
+            and not paused
+            and not day_off
+            and stage != "planned"
+            and streak >= int(goal)
+        ):
             # The streak earns the next level by itself: a new attempt in formation from today.
             auto_reason = f"Серія без зриву {int(goal)} дн. — рівень {level + 1}"
             if stage != "formation":
@@ -1916,27 +1973,39 @@ def staged_versions(
                 ("maintenance", DEFAULT_MAINTENANCE),
             )
         )
-        recent = seen_days[-window:]
-        move = None if failed or autoed or paused else _stage_move(spec, recent, episodes, current)  # one step a day
+        move = None
+        if not (failed or autoed or paused or day_off):
+            _, recent = _evaluation_window(seen_days, window, current)
+            move = _stage_move(spec, recent, episodes, current)  # one step a day
         if move:
             changes.append({"date": current, "from": stage, "to": move["to"], "reason": move["reason"], "auto": True})
             stage = spec["stage"] = move["to"]
+        new_formation = stage == "formation" and (before != "formation" or fresh or since is None)
         if stage != "formation":
             since = None
-        elif before != "formation" or fresh or since is None:
+        elif new_formation:
             since = current
+            formation_dates = []
         limit = formation_days(spec)
-        if (
-            stage == "formation"
-            and not paused
-            and failed is None
-            and since
-            and current >= since + timedelta(days=limit - 1)
-        ):
-            failed = current
+        if since is not None:
+            if not day_off:
+                formation_dates.append(current)
+            if started or new_formation:
+                deadline = _formation_deadline(spec, current, formation_dates, limit)
+            if not (paused or day_off or failed) and len(formation_dates) >= limit:
+                failed = current
         was_paused = paused
         if attempts is not None:
-            attempts[current] = AttemptDay(attempt_start, since, failed, current_level_number(spec), limit, streak)
+            attempts[current] = AttemptDay(
+                attempt_start,
+                since,
+                failed,
+                current_level_number(spec),
+                limit,
+                len(formation_dates) if since else 0,
+                deadline if since else None,
+                streak,
+            )
         level_moved = current_level_number(staged[-1]["spec"]) != current_level_number(spec) if staged else False
         if started or level_moved or staged[-1]["spec"]["stage"] != stage:
             staged.append(
@@ -2036,21 +2105,18 @@ def simulate_stages(habit_id: int, versions: list[dict], until: date) -> dict[da
     if not versions:
         return out
     credit = 0
-    run_start: date | None = None
+    held = 0
     current = min(v["effective_from"] for v in versions)
     while current <= until:
         spec = spec_for(versions, current) or {}
         stage = spec.get("stage")
         level = current_level_number(spec)
         credit = level if stage == "integrated" else min(credit, level - 1)
-        if credit >= 1:
-            run_start = run_start or current
-        else:
-            run_start = None
         paused = bool(spec.get(PAUSED))
-        if paused:
-            run_start = None  # a pause breaks the hold; the credit itself comes back with the resume
-        held = (current - run_start).days + 1 if run_start else 0
+        if paused or not credit:
+            held = 0  # a pause breaks the hold; the credit itself comes back with the resume
+        elif not off_schedule(spec, current):
+            held += 1
         out[current] = HabitRankState(habit_id, spec.get("name", ""), stage, credit, held, level, paused)
         current += timedelta(days=1)
     return out
@@ -2422,9 +2488,8 @@ def _counts(days: list[Day]) -> dict:
     }
 
 
-def _window(by_date: dict[date, Day], end: date, length: int) -> list[Day]:
-    picked = (by_date.get(end - timedelta(days=offset)) for offset in range(length))
-    return [day for day in picked if day is not None]
+def _window(days: list[Day], end: date, length: int) -> list[Day]:
+    return _evaluation_window(days, length, end)[1]
 
 
 def _clean_streaks(by_habit: list[dict[date, Day]], today: date) -> tuple[int, int]:
@@ -2440,6 +2505,9 @@ def _clean_streaks(by_habit: list[dict[date, Day]], today: date) -> tuple[int, i
     current = min(starts)
     while current <= today:
         statuses = [days[current].status for days in by_habit if current in days]
+        if statuses and all(status == OFF_SCHEDULE for status in statuses):
+            current += timedelta(days=1)
+            continue
         judged = sum(1 for s in statuses if s in JUDGED_STATUSES)
         if "fail" in statuses or (judged == 0 and current < today):
             run = 0
@@ -2468,8 +2536,8 @@ def combined_stats(habits: list[dict], since: date, today: date) -> dict:
             {
                 **{key: value for key, value in habit.items() if key != "days"},
                 "rates": {
-                    "7": _counts(_window(days, today, 7)),
-                    "30": _counts(_window(days, today, 30)),
+                    "7": _counts(_window(all_days, today, 7)),
+                    "30": _counts(_window(all_days, today, 30)),
                     "all": _counts(all_days),
                 },
                 "series": [
@@ -2477,7 +2545,7 @@ def combined_stats(habits: list[dict], since: date, today: date) -> dict:
                         "date": current.isoformat(),
                         "status": days[current].status if current in days else None,
                         "warning": days[current].warning if current in days else "",
-                        "rolling": _counts(_window(days, current, ROLLING_DAYS))["success_rate"],
+                        "rolling": _counts(_window(all_days, current, ROLLING_DAYS))["success_rate"],
                     }
                     for current in dates
                 ],
@@ -2487,7 +2555,7 @@ def combined_stats(habits: list[dict], since: date, today: date) -> dict:
     daily = []
     for current in dates:
         present = [days[current] for days in by_habit if current in days]
-        rolling = [day for days in by_habit for day in _window(days, current, ROLLING_DAYS)]
+        rolling = [day for habit in habits for day in _window(habit["days"], current, ROLLING_DAYS)]
         daily.append(
             {
                 "date": current.isoformat(),
@@ -2511,7 +2579,7 @@ def combined_stats(habits: list[dict], since: date, today: date) -> dict:
                 "pending": sum(1 for d in today_days if d.status == "no_data" and d.detail != PAUSE_DETAIL),
             },
             "rates": {
-                key: _counts([day for days in by_habit for day in _window(days, today, length)])
+                key: _counts([day for habit in habits for day in _window(habit["days"], today, length)])
                 for key, length in (("7", 7), ("30", 30))
             }
             | {"all": _counts([day for days in by_habit for day in days.values()])},

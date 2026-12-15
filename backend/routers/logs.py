@@ -9,7 +9,7 @@ from .. import models, schemas, webhooks
 from ..access import require_tracker_access
 from ..analytics import _calculate_streak_stats
 from ..deps import get_current_user, get_db, get_period_context, tracker_context
-from ..time_utils import PeriodContext, to_utc, utcnow
+from ..time_utils import PeriodContext, day_clock, to_utc, utcnow
 
 router = APIRouter(prefix="/trackers/{tracker_id}/logs", tags=["logs"])
 
@@ -65,20 +65,26 @@ def create_log(
             "tracker": {"id": tracker.id, "name": tracker.name, "unit": tracker.unit, "type": tracker.type},
         },
     )
-    _announce_streak_milestone(db, tracker, current_user, context)
+    _announce_streak_milestone(db, tracker, current_user, context, db_log.timestamp)
 
     return db_log
 
 
 def _announce_streak_milestone(
-    db: Session, tracker: models.Tracker, user: models.User, context: PeriodContext
+    db: Session, tracker: models.Tracker, user: models.User, context: PeriodContext, logged_at: datetime | None = None
 ) -> None:
     """Fire `streak.milestone` when this log pushed the streak onto a round number.
 
     Only round numbers, so the event stays useful as a notification trigger
     rather than firing every single day.
     """
+    from .cultivation import tracker_evaluation_schedule
+
     context = tracker_context(db, user.id, tracker.id, context)
+    day_off = tracker_evaluation_schedule(db, user.id, tracker.id)
+    now = utcnow()
+    if day_off and (day_off(day_clock(now, context).date()) or day_off(day_clock(logged_at or now, context).date())):
+        return
     logs = (
         db.query(models.HabitLog)
         .filter(models.HabitLog.tracker_id == tracker.id, models.HabitLog.user_id == user.id)
@@ -90,7 +96,7 @@ def _announce_streak_milestone(
         .all()
     )
 
-    streak = _calculate_streak_stats(tracker, logs, journals, context)
+    streak = _calculate_streak_stats(tracker, logs, journals, context, day_off)
     if not webhooks.milestone_reached(streak.current):
         return
 

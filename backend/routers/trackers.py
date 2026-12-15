@@ -17,7 +17,13 @@ from ..access import (
 from ..analytics import build_tracker_analytics
 from ..deps import get_current_user, get_db, get_period_context, tracker_context
 from ..time_utils import PeriodContext, to_utc, utcnow
-from .cultivation import _require_write, sync_pause, tracker_day_states, tracker_evening_window
+from .cultivation import (
+    _require_write,
+    sync_pause,
+    tracker_day_states,
+    tracker_evaluation_schedule,
+    tracker_evening_window,
+)
 
 router = APIRouter(prefix="/trackers", tags=["trackers"])
 
@@ -202,6 +208,7 @@ def _analytics_for(
         context=context,
         # An evening habit done after midnight belongs to the evening before: its day runs 06:00 to 06:00.
         day_window=tracker_evening_window(db, current_user, tracker.id) if tracker.type == "boolean" else None,
+        day_off=tracker_evaluation_schedule(db, current_user.id, tracker.id),
     )
     if analytics.build_heatmap is not None:
         states = tracker_day_states(db, current_user, tracker.id)

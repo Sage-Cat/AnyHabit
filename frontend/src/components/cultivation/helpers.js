@@ -28,7 +28,8 @@ export const DAY_STATUS_STYLES = {
   open: 'bg-violet-300',
   no_data: 'bg-stone-200',
   unrated: 'bg-amber-200',
-  invalid: 'bg-stone-400'
+  invalid: 'bg-stone-400',
+  off_schedule: 'bg-stone-100 ring-1 ring-inset ring-stone-300'
 };
 
 // Mirrors the backend's labels, as the legend and the pills show them; a tooltip says a success and a failure by icon.
@@ -40,7 +41,8 @@ export const DAY_STATUS_LABELS = {
   open: 'Триває',
   no_data: 'Немає даних',
   unrated: 'Без критерію',
-  invalid: 'Перевірити запис'
+  invalid: 'Перевірити запис',
+  off_schedule: 'За розкладом вихідний'
 };
 
 // A success inside the tolerance band counts, but is shown apart from a clean one.
@@ -56,7 +58,8 @@ export const DAY_STATUS_FILLS = {
   open: '#c4b5fd',
   no_data: '#e7e5e4',
   unrated: '#fde68a',
-  invalid: '#a8a29e'
+  invalid: '#a8a29e',
+  off_schedule: '#d6d3d1'
 };
 export const WARNING_FILL = '#fbbf24';
 export const dayFill = (day) =>

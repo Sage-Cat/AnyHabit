@@ -789,9 +789,9 @@ def create_cultivated_habit(
 
     spec keys: name, description, why, trait, priority, stage, goal, level,
     minimum, subgoals, levels, current_level, rules, stabilization, integration,
-    maintenance, weekdays — see get_cultivation_vocabulary for defaults. weekdays
-    (1 is Monday, 7 is Sunday) are the days a record is expected; it changes no
-    judgement. levels is an
+    maintenance, weekdays, strict_weekdays — see get_cultivation_vocabulary for defaults.
+    weekdays (1 is Monday, 7 is Sunday) are the days a record is expected.
+    strict_weekdays limits evaluation to those days when true. levels is an
     optional ladder: a list of {name?, level, tolerance?, minimum?} (a quit
     habit's rung: {name?, streak_days?}, reached by itself after that many days
     in a row without a relapse); current_level is 1-based. A sleep level may set bed_by (HH:MM, fall asleep no later than).
@@ -823,6 +823,8 @@ def change_habit_passport(
     """Append a new passport version (merge patch or full spec) with its reason.
 
     Goals, criteria and sub-goals change only with the user's explicit approval.
+    Set `patch={"strict_weekdays": true}` to evaluate only the configured
+    `weekdays` from this version's effective date. The flag defaults to false.
     The patch may edit the ladder (`levels`) and a sleep level's `bed_by`. A rung
     of a quit habit may carry `streak_days` (days in a row without a relapse;
     refused on other kinds): when the next rung has it, the habit moves up by

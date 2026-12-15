@@ -37,7 +37,9 @@ const normalizeMemberEntry = (entry) => ({
   dailyProgress: {
     total: toNumber(entry?.daily_progress?.total),
     target: toNumber(entry?.daily_progress?.target),
-    percentage: toNumber(entry?.daily_progress?.percentage)
+    percentage: toNumber(entry?.daily_progress?.percentage),
+    scheduled: entry?.daily_progress?.scheduled ?? true,
+    evaluatedTotal: entry?.daily_progress?.evaluated_total ?? null
   },
   streakStats: {
     current: toNumber(entry?.streak_stats?.current),
@@ -62,6 +64,8 @@ export function normalizeTrackerAnalytics(data) {
       total: toNumber(data?.daily_progress?.total),
       target: toNumber(data?.daily_progress?.target),
       percentage: toNumber(data?.daily_progress?.percentage),
+      scheduled: data?.daily_progress?.scheduled ?? true,
+      evaluatedTotal: data?.daily_progress?.evaluated_total ?? null,
       windowStart: data?.daily_progress?.window_start || null,
       windowEnd: data?.daily_progress?.window_end || null
     },

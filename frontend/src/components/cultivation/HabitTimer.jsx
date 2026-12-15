@@ -9,7 +9,7 @@ import {
 } from '../../services/cultivationApi';
 import { useAppState } from '../../state/appState';
 import { formatTime } from '../../utils/date';
-import { BUTTON_PRIMARY, CARD_CLASS } from './helpers';
+import { BUTTON_PRIMARY, CARD_CLASS, DAY_STATUS_LABELS } from './helpers';
 import { CHECK_CHOICES, TIMERS_CHANGED, announceTimers, askToNotify } from './presence';
 
 const clockText = (minutes) => {
@@ -27,7 +27,8 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal, onSetCheck })
   // The last slider position is the exact goal, including a fractional minute.
   const max = goal === null ? 0 : Math.ceil(goal);
   const shown = draft === null ? total : Math.min(draft, goal);
-  const done = draft === null && timer.done;
+  const reached = draft === null && (timer.goal_reached ?? timer.done);
+  const dayOff = timer.off_schedule;
   // The share of the goal already spent, whole percents, never above 100.
   const percent = goal ? Math.min(100, Math.floor((shown / goal) * 100 + 1e-9)) : null;
 
@@ -95,7 +96,7 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal, onSetCheck })
               onKeyUp={commit}
               onBlur={commit}
               disabled={busy}
-              className="w-full cursor-pointer accent-emerald-600"
+              className={`w-full cursor-pointer ${dayOff ? 'accent-stone-500' : 'accent-emerald-600'}`}
               aria-label="Хвилин за сьогодні"
               data-testid="timer-slider"
             />
@@ -104,16 +105,18 @@ function TimerControls({ timer, total, busy, onToggle, onSetTotal, onSetCheck })
         <button
           type="button"
           onClick={onToggle}
-          disabled={busy || draft !== null || done}
+          disabled={busy || draft !== null || reached}
           className={`${BUTTON_PRIMARY} inline-flex shrink-0 items-center gap-2`}
           data-testid="timer-toggle"
         >
-          {timer.running ? <Pause size={16} /> : done ? <Check size={16} /> : <Play size={16} />}
-          {timer.running ? 'Призупинити' : done ? 'Виконано' : 'Запустити'}
+          {timer.running ? <Pause size={16} /> : reached && !dayOff ? <Check size={16} /> : <Play size={16} />}
+          {timer.running ? 'Призупинити' : reached ? (dayOff ? 'Ліміт таймера' : 'Виконано') : 'Запустити'}
         </button>
       </div>
       <p className="mt-2 text-xs text-gray-500" data-testid="timer-status">
-        {done
+        {dayOff
+          ? DAY_STATUS_LABELS.off_schedule
+          : reached
           ? 'Виконано'
           : goal !== null
             ? `залишилось ${clockText(goal - shown)}${timer.running ? '' : ' · пауза'}`

@@ -365,7 +365,7 @@ function TrackerCharts({
                       {isSleep && <td className="py-2 pr-4 text-gray-400">—</td>}
                       <td className="py-2 pr-4 text-gray-400">—</td>
                       <td className="whitespace-nowrap py-2 pr-4 font-medium text-stone-900">
-                        <MarkLabel status={mark.status} />
+                        <MarkLabel status={mark.off_schedule ? 'off_schedule' : mark.status} />
                       </td>
                       <td className="py-2 pr-4 text-gray-500">{mark.reason || '—'}</td>
                       <td className="py-2" />

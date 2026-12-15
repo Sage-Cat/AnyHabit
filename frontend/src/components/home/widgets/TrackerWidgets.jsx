@@ -2,7 +2,7 @@ import { CheckCircle2, ExternalLink, Flame, PlusCircle, RefreshCcw } from 'lucid
 import { useCallback, useEffect, useState } from 'react';
 import { fetchTrackerAnalyticsApi } from '../../../services/trackerApi';
 import DayStateLegend from '../../cultivation/DayStateLegend';
-import { dayStateCell, hasDayStates } from '../../cultivation/helpers';
+import { DAY_STATUS_LABELS, dayStateCell, hasDayStates } from '../../cultivation/helpers';
 import HeatmapGrid from '../../ui/HeatmapGrid';
 import { formatNumber } from '../../../utils/number';
 import { localizePeriodLabel } from '../../../utils/labels';
@@ -63,7 +63,7 @@ export function TrackerSpotlightWidget({ config, trackerMap, onOpenTracker, onQu
   const accent = accentFor(tracker);
   const isQuit = tracker.type === 'quit';
   const progress = analytics?.dailyProgress;
-  const isDone = progress && progress.target > 0 && progress.total >= progress.target;
+  const isDone = progress && progress.percentage >= 100;
 
   return (
     <div className="flex h-full flex-col gap-4">
@@ -83,12 +83,15 @@ export function TrackerSpotlightWidget({ config, trackerMap, onOpenTracker, onQu
         <span className="mb-1 text-sm text-gray-400">{tracker.unit}</span>
       </div>
 
-      {!isQuit && progress?.target > 0 && (
+      {!isQuit && progress?.scheduled === false && (
+        <p className="text-xs text-gray-500">{DAY_STATUS_LABELS.off_schedule}</p>
+      )}
+      {!isQuit && progress?.scheduled !== false && progress?.target > 0 && (
         <div>
           <div className="mb-1.5 flex justify-between text-xs text-gray-500">
             <span>Цей період</span>
             <span>
-              {formatNumber(progress.total)} / {formatNumber(progress.target)}
+              {formatNumber(progress.evaluatedTotal ?? progress.total)} / {formatNumber(progress.target)}
             </span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-stone-100">

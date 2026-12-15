@@ -10,7 +10,7 @@ from ..access import list_accessible_trackers
 from ..analytics import build_dashboard_summary
 from ..deps import calendar_trackers, get_current_user, get_db, get_period_context
 from ..time_utils import PeriodContext, utcnow
-from .cultivation import evening_windows
+from .cultivation import evening_windows, tracker_evaluation_schedules
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -78,6 +78,7 @@ def read_dashboard_summary(
         context,
         day_windows=evening_windows(db, current_user),
         calendar_trackers=calendar_trackers(db, current_user.id),
+        day_off_by_tracker=tracker_evaluation_schedules(db, current_user.id, tracker_ids),
     )
 
 

@@ -2,6 +2,7 @@ import { Activity, CheckCircle2, Coins, Flame, Percent, TrendingUp } from 'lucid
 import { formatNumber } from '../../utils/number';
 import { PERIOD_NOUNS } from '../../constants/tracker';
 import { formatWindowLabel } from '../../utils/tracker';
+import { DAY_STATUS_LABELS } from '../cultivation/helpers';
 
 const cardClass = 'rounded-3xl border border-gray-100 bg-white p-6 shadow-sm';
 const cardHeadingClass = 'mb-2 flex items-center gap-2 text-sm font-medium text-gray-500';
@@ -18,6 +19,7 @@ function TrackerStats({
   const isQuit = selectedTracker.type === 'quit';
   const isBoolean = selectedTracker.type === 'boolean';
   const hasImpact = selectedTracker.impact_amount > 0 && !isBoolean;
+  const evaluatedTotal = dailyProgress.evaluatedTotal ?? dailyProgress.total;
 
   // Only meaningful once a relapse has actually split the two figures.
   const showsLifetime = isQuit && currentMath.lifetimeMainUnit !== currentMath.mainUnit;
@@ -38,7 +40,9 @@ function TrackerStats({
 
           {isBoolean ? (
             <div className="mt-4 flex items-center gap-3">
-              {dailyProgress.total >= dailyProgress.target ? (
+              {dailyProgress.scheduled === false ? (
+                <div className="text-lg font-medium text-gray-500">{DAY_STATUS_LABELS.off_schedule}</div>
+              ) : evaluatedTotal >= dailyProgress.target ? (
                 <div className="flex items-center gap-2 text-lg font-medium text-emerald-500">
                   <CheckCircle2 size={24} /> Виконано за {formatWindowLabel(selectedTracker)}!
                 </div>
@@ -59,12 +63,15 @@ function TrackerStats({
                 </p>
               )}
 
-              {selectedTracker.type === 'build' && (
+              {selectedTracker.type === 'build' && dailyProgress.scheduled === false && (
+                <p className="mt-6 text-sm text-gray-500">{DAY_STATUS_LABELS.off_schedule}</p>
+              )}
+              {selectedTracker.type === 'build' && dailyProgress.scheduled !== false && (
                 <div className="mt-6">
                   <div className="mb-2 flex justify-between text-sm">
                     <span className="font-medium text-stone-600">Прогрес за {formatWindowLabel(selectedTracker)}</span>
                     <span className="text-stone-400">
-                      {formatNumber(dailyProgress.total)} / {formatNumber(dailyProgress.target)}
+                      {formatNumber(evaluatedTotal)} / {formatNumber(dailyProgress.target)}
                     </span>
                   </div>
                   <div

@@ -226,6 +226,8 @@ def _state(db: Session, user: models.User, habit: models.CultivatedHabit, *, req
     running = timer is not None and timer.started_at is not None
     started = ensure_utc(timer.started_at) if running else None
     spec = cv.spec_for(data["staged"], today) or {}
+    day_off = cv.off_schedule(spec, today)
+    goal_reached = goal is not None and logged + 1e-9 >= goal
     # A check is shown only when it comes before the goal and the day's end would end the run anyway.
     check_at = _check_at(timer) if running else None
     if check_at is not None:
@@ -252,7 +254,9 @@ def _state(db: Session, user: models.User, habit: models.CultivatedHabit, *, req
         "running": running,
         "started_at": started.isoformat() if started else None,
         "elapsed_seconds": max(0.0, (utcnow() - started).total_seconds()) if started else 0.0,
-        "done": goal is not None and logged + 1e-9 >= goal,
+        "done": goal_reached and not day_off,
+        "goal_reached": goal_reached,
+        "off_schedule": day_off,
         "paused_habit": bool(spec.get(cv.PAUSED)),
         "check_minutes": timer.check_minutes if timer is not None else None,
         "check_at": check_at.isoformat() if check_at else None,
@@ -327,8 +331,9 @@ def start_timer(
     state = _state(db, current_user, habit, require_active=True)
     if state["running"]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Таймер уже йде")
-    if state["done"]:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ціль на сьогодні вже досягнуто")
+    if state["goal_reached"]:
+        detail = "Досягнуто ліміту таймера" if state["off_schedule"] else "Ціль на сьогодні вже досягнуто"
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
     timer = _timer(db, habit)
     if timer is None:
         timer = models.CultivationTimer(habit_id=habit.id)

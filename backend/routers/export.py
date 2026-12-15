@@ -21,6 +21,7 @@ from ..analytics import build_tracker_analytics
 from ..deps import get_current_user, get_db, get_period_context, tracker_context
 from ..time_utils import PeriodContext, ensure_utc, utcnow
 from ..version import APP_VERSION
+from .cultivation import tracker_evaluation_schedule
 
 router = APIRouter(prefix="/export", tags=["export"])
 
@@ -120,7 +121,14 @@ def _tracker_row(
         .all()
     )
 
-    analytics = build_tracker_analytics(tracker, logs, journals, current_user_id=user_id, context=context)
+    analytics = build_tracker_analytics(
+        tracker,
+        logs,
+        journals,
+        current_user_id=user_id,
+        context=context,
+        day_off=tracker_evaluation_schedule(db, user_id, tracker.id),
+    )
 
     return {
         "id": tracker.id,

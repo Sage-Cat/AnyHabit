@@ -164,6 +164,8 @@ class TrackerDailyProgress(BaseModel):
     percentage: float = 0.0
     window_start: Optional[datetime] = None
     window_end: Optional[datetime] = None
+    scheduled: bool = True
+    evaluated_total: float | None = None
 
 
 class TrackerStreakStats(BaseModel):
@@ -468,6 +470,7 @@ class DashboardImpactRow(BaseModel):
     current_streak: int = 0
     streak_label: str = "days"
     progress_percentage: float = 0.0
+    scheduled: bool = True
     mode_label: str = ""
 
 

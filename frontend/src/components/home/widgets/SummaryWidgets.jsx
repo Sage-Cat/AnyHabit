@@ -214,6 +214,7 @@ export function TodayFocusWidget({ rows, overview, isLoading, onOpenTracker }) {
             row.tracker.is_active &&
             !row.tracker.archived_at &&
             row.tracker.type !== 'quit' &&
+            row.scheduled !== false &&
             row.progress_percentage < 100
         )
         .sort((a, b) => b.progress_percentage - a.progress_percentage),
