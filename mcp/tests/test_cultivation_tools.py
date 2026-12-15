@@ -64,6 +64,19 @@ def test_confirmed_change_is_forwarded_with_consent_flag(server):
     assert kwargs["json_body"]["confirmed_by_user"] is True
 
 
+def test_confirmed_passport_change_forwards_strict_weekdays(server):
+    patch = {"weekdays": [1, 2, 3, 4, 5], "strict_weekdays": True}
+    server.change_habit_passport(3, "Evaluate weekdays", user_confirmed=True, patch=patch, effective_from="2026-11-13")
+    method, path, kwargs = server.calls[-1]
+    assert (method, path) == ("POST", "/cultivation/habits/3/versions")
+    assert kwargs["json_body"] == {
+        "patch": patch,
+        "reason": "Evaluate weekdays",
+        "effective_from": "2026-11-13",
+        "confirmed_by_user": True,
+    }
+
+
 def test_facts_are_recorded_without_confirmation(server):
     server.log_sleep(2, "2026-11-13T23:00", "2026-11-14T07:00", reason="", state="ok")
     server.mark_habit_day(2, "2026-11-12", "exception", "illness")

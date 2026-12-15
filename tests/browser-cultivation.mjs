@@ -857,6 +857,84 @@ try {
       weeklyCells.every((cell) => cell.state === 'upcoming' || wednesday(cell.date)),
     JSON.stringify(weeklyCells.slice(-4))
   );
+
+  const { date: browserToday } = await (await page.request.get(`${BASE}/cultivation/overview`)).json();
+  const friday = new Date(`${browserToday}T12:00:00Z`);
+  friday.setUTCDate(friday.getUTCDate() - ((friday.getUTCDay() + 2) % 7) - 7);
+  const isoDay = (offset) => new Date(friday.getTime() + offset * 86400000).toISOString().slice(0, 10);
+  const [fri, sat, sun, mon] = [0, 1, 2, 3].map(isoDay);
+  const postScheduleFixture = async (path, data) => {
+    const response = await page.request.post(`${BASE}${path}`, { data });
+    if (!response.ok()) throw new Error(await response.text());
+    return response.json();
+  };
+  const weekdayHabit = await postScheduleFixture('/cultivation/habits', {
+    kind: 'build',
+    effective_from: fri,
+    spec: {
+      name: `Робочі дні ${Date.now()}`,
+      start_date: fri,
+      stage: 'formation',
+      weekdays: [1, 2, 3, 4, 5],
+      strict_weekdays: true,
+      unit: 'хв',
+      level: { min_amount: 60 }
+    }
+  });
+  for (const [day, amount] of [
+    [fri, 70],
+    [sat, 95],
+    [sun, 17],
+    [mon, 65]
+  ]) {
+    await postScheduleFixture(`/trackers/${weekdayHabit.tracker.id}/logs/`, { timestamp: `${day}T12:00:00Z`, amount });
+  }
+  await postScheduleFixture(`/cultivation/habits/${weekdayHabit.id}/marks`, {
+    date: sun,
+    status: 'fail',
+    reason: 'Позначка за вихідний'
+  });
+  await page.goto(`${BASE}/tracker/${weekdayHabit.tracker.id}`, { waitUntil: 'networkidle' });
+  const weekdayMap = page.getByTestId('tracker-heatmap');
+  const cellOn = (day) => weekdayMap.locator(`[data-date="${day}"]`);
+  await cellOn(sun).waitFor();
+  const [satTip, sunTip] = await Promise.all([cellOn(sat).getAttribute('title'), cellOn(sun).getAttribute('title')]);
+  check(
+    'strict tracker heatmap leaves above- and below-goal weekend logs neutral and visible',
+    (await cellOn(fri).getAttribute('data-state')) === 'success' &&
+      (await cellOn(mon).getAttribute('data-state')) === 'success' &&
+      (await cellOn(sat).getAttribute('data-state')) === 'off_schedule' &&
+      (await cellOn(sun).getAttribute('data-state')) === 'off_schedule' &&
+      satTip?.includes('За розкладом вихідний · 95,0 хв') &&
+      sunTip?.includes('За розкладом вихідний · 17,0 хв'),
+    `${satTip} / ${sunTip}`
+  );
+  const weekendMark = page.getByTestId('recent-log').filter({ hasText: 'Позначка за вихідний' });
+  check(
+    'a weekend mark is visible with a neutral label',
+    (await weekendMark.innerText()).includes('За розкладом вихідний')
+  );
+  await page.goto(`${BASE}/practice/${weekdayHabit.id}`, { waitUntil: 'networkidle' });
+  const offCells = page.getByTestId('day-calendar').locator('[data-status="off_schedule"]');
+  await offCells.first().waitFor();
+  check('the habit calendar displays off-schedule days', (await offCells.count()) >= 2);
+
+  const weekday = new Date(`${browserToday}T12:00:00Z`).getUTCDay() || 7;
+  await postScheduleFixture(`/cultivation/habits/${weekdayHabit.id}/versions`, {
+    patch: { weekdays: [1, 2, 3, 4, 5].filter((day) => day !== weekday) },
+    reason: 'Перевірка таймера у вихідний'
+  });
+  await postScheduleFixture(`/trackers/${weekdayHabit.tracker.id}/logs/`, {
+    timestamp: `${browserToday}T08:00:00Z`, amount: 90
+  });
+  await page.goto(`${BASE}/tracker/${weekdayHabit.tracker.id}`, { waitUntil: 'networkidle' });
+  await page.getByTestId('timer-status').waitFor();
+  check(
+    'the tracker timer displays an off-schedule day even above the goal',
+    (await page.getByTestId('timer-status').innerText()) === 'За розкладом вихідний' &&
+      (await page.getByTestId('timer-clock').innerText()) === '1:30:00'
+  );
+
   await page.goto(`${BASE}/tracker/${work.trackerId}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="tracker-heatmap"]');
   const [heatmapCard, daysCard] = await page
