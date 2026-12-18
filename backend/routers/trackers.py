@@ -294,6 +294,27 @@ def create_tracker(
 # ---------------------------------------------------------------------------
 
 
+def _announce_update(db: Session, user: models.User, tracker: models.Tracker) -> None:
+    """Queue ``tracker.updated`` with the fields a mirror of the tracker would keep."""
+    webhooks.enqueue(
+        db,
+        user.id,
+        "tracker.updated",
+        {
+            "tracker_id": tracker.id,
+            "tracker": {
+                "id": tracker.id,
+                "name": tracker.name,
+                "type": tracker.type,
+                "category": tracker.category,
+                "unit": tracker.unit,
+                "is_active": bool(tracker.is_active),
+                "archived": tracker.archived_at is not None,
+            },
+        },
+    )
+
+
 @router.get("/{tracker_id}/", response_model=schemas.Tracker)
 def read_tracker(
     tracker_id: int,
@@ -393,6 +414,7 @@ def stop_tracker(
     _require_write(request)
     tracker.is_active = False
     sync_pause(db, tracker, request)
+    _announce_update(db, current_user, tracker)
     db.commit()
     db.refresh(tracker)
     return _decorate(db, tracker)
@@ -409,6 +431,7 @@ def start_tracker(
     _require_write(request)
     tracker.is_active = True
     sync_pause(db, tracker, request)
+    _announce_update(db, current_user, tracker)
     db.commit()
     db.refresh(tracker)
     return _decorate(db, tracker)
@@ -455,6 +478,13 @@ def unarchive_tracker(
     sync_pause(db, tracker, request)
     db.commit()
     db.refresh(tracker)
+
+    webhooks.dispatch(
+        db,
+        current_user.id,
+        "tracker.unarchived",
+        {"tracker": {"id": tracker.id, "name": tracker.name}},
+    )
     return _decorate(db, tracker)
 
 
@@ -502,6 +532,7 @@ def edit_tracker(
 
     if "is_active" in payload:
         sync_pause(db, tracker, request)
+    _announce_update(db, current_user, tracker)
     db.commit()
     db.refresh(tracker)
     return _decorate(db, tracker)
@@ -515,6 +546,12 @@ def delete_tracker(
 ):
     tracker = require_tracker_access(db, current_user.id, tracker_id, write=True)
 
+    # Habits keep existing when their tracker goes; the receiver needs to know which ones lost it.
+    habit_ids = [
+        habit_id
+        for (habit_id,) in db.query(models.CultivatedHabit.id).filter(models.CultivatedHabit.tracker_id == tracker_id)
+    ]
+    removed = {"id": tracker.id, "name": tracker.name}
     db.query(models.JournalEntry).filter(models.JournalEntry.tracker_id == tracker_id).delete(
         synchronize_session=False
     )
@@ -523,6 +560,9 @@ def delete_tracker(
         synchronize_session=False
     )
     db.delete(tracker)
+    webhooks.enqueue(
+        db, current_user.id, "tracker.deleted", {"tracker_id": tracker_id, "tracker": removed, "habit_ids": habit_ids}
+    )
     db.commit()
 
     return {"message": f"Звичку {tracker_id} видалено"}

@@ -11,6 +11,8 @@ from .time_utils import PeriodContext, utcnow
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 
 def get_db():
     db = SessionLocal()
@@ -80,6 +82,10 @@ def get_current_user(
         request.state.token_scope = (
             db.query(models.ApiToken.scope).filter(models.ApiToken.token_hash == hash_api_token(presented)).scalar()
         )
+        # A read-only token never changes anything, whichever route it asks: one
+        # check here covers every router instead of each remembering its own.
+        if request.state.token_scope == "read" and request.method not in SAFE_METHODS:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Токен лише для читання")
         return user
 
     payload = decode_access_token(presented)

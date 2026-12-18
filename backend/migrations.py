@@ -493,6 +493,30 @@ def _m_user_day_start(connection: Connection) -> None:
         connection.execute(text("UPDATE users SET day_start_hour = 0 WHERE day_start_hour IS NULL"))
 
 
+def _m_sync_support(connection: Connection) -> None:
+    """Idempotency keys for logs and day marks, and the webhook delivery outbox.
+
+    ``create_all`` builds ``webhook_deliveries`` on a fresh or upgraded database;
+    here the new columns and their unique indexes are added to existing tables.
+    """
+    _add_column_if_missing(connection, "habit_logs", "client_ref", "VARCHAR(128)")
+    _add_column_if_missing(connection, "cultivation_day_marks", "client_ref", "VARCHAR(128)")
+    if _table_exists(connection, "habit_logs"):
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_habit_logs_tracker_client_ref "
+                "ON habit_logs (tracker_id, client_ref)"
+            )
+        )
+    if _table_exists(connection, "cultivation_day_marks"):
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_cultivation_marks_habit_client_ref "
+                "ON cultivation_day_marks (habit_id, client_ref)"
+            )
+        )
+
+
 MIGRATIONS: list[tuple[str, callable]] = [
     ("0001_group_tables", _m_group_tables),
     ("0002_seed_bootstrap_user", _m_seed_bootstrap_user),
@@ -517,6 +541,7 @@ MIGRATIONS: list[tuple[str, callable]] = [
     ("0021_cultivation_timers", _m_cultivation_timers),
     ("0022_cultivation_timer_checks", _m_cultivation_timer_checks),
     ("0023_user_day_start", _m_user_day_start),
+    ("0024_sync_support", _m_sync_support),
 ]
 
 

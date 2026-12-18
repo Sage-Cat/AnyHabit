@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models, schemas, webhooks
@@ -28,10 +29,33 @@ def _get_owned_log(db: Session, tracker: models.Tracker, tracker_id: int, log_id
     return log
 
 
+def _existing_by_ref(db: Session, tracker_id: int, user_id: int, client_ref: str) -> models.HabitLog | None:
+    """The log this client already wrote under ``client_ref``, if any.
+
+    A key somebody else used on a shared tracker is a clash, not a replay.
+    """
+    existing = (
+        db.query(models.HabitLog)
+        .filter(models.HabitLog.tracker_id == tracker_id, models.HabitLog.client_ref == client_ref)
+        .first()
+    )
+    if existing is not None and existing.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ключ Idempotency-Key уже використано")
+    return existing
+
+
 @router.post("/", response_model=schemas.HabitLog, status_code=status.HTTP_201_CREATED)
 def create_log(
     tracker_id: int,
     log: schemas.HabitLogCreate,
+    response: Response,
+    idempotency_key: str | None = Header(
+        None,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=128,
+        description="A retry of the same key returns the log it created (200) instead of adding another.",
+    ),
     timestamp: datetime | None = Query(
         None, description="When the activity happened. Defaults to now; may also be sent in the body."
     ),
@@ -40,6 +64,12 @@ def create_log(
     db: Session = Depends(get_db),
 ):
     tracker = require_tracker_access(db, current_user.id, tracker_id)
+
+    if idempotency_key is not None:
+        replay = _existing_by_ref(db, tracker_id, current_user.id, idempotency_key)
+        if replay is not None:
+            response.status_code = status.HTTP_200_OK
+            return replay
 
     # The query parameter is the historical interface and still wins; the body
     # field exists so newer clients do not have to build a URL to log a value.
@@ -51,9 +81,19 @@ def create_log(
         tracker_id=tracker_id,
         user_id=current_user.id,
         timestamp=to_utc(effective_timestamp),
+        client_ref=idempotency_key,
     )
     db.add(db_log)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # A parallel request with the same key won the race: this one is its replay.
+        db.rollback()
+        replay = _existing_by_ref(db, tracker_id, current_user.id, idempotency_key) if idempotency_key else None
+        if replay is None:
+            raise
+        response.status_code = status.HTTP_200_OK
+        return replay
     db.refresh(db_log)
 
     webhooks.dispatch(
@@ -149,6 +189,16 @@ def update_log(
 
     db.commit()
     db.refresh(log)
+
+    webhooks.dispatch(
+        db,
+        current_user.id,
+        "log.updated",
+        {
+            "log": {"id": log.id, "amount": log.amount, "note": log.note, "timestamp": log.timestamp},
+            "tracker": {"id": tracker.id, "name": tracker.name, "unit": tracker.unit, "type": tracker.type},
+        },
+    )
     return log
 
 

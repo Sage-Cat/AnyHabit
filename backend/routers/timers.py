@@ -121,7 +121,7 @@ def _write_own(
         db.add(own)
         db.flush()
         timer.log_id = own.id
-        webhooks.dispatch(
+        webhooks.enqueue(
             db,
             user.id,
             "log.created",

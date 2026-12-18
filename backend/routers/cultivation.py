@@ -7,12 +7,13 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import cultivation as cv
-from .. import models, schemas
+from .. import models, schemas, webhooks
 from ..access import require_tracker_access
 from ..analytics import DayOff
 from ..deps import get_current_user, get_db, get_period_context
@@ -894,6 +895,18 @@ def create_habit(
         )
     )
     analysis = _analyse_or_rollback(db, current_user, habit)
+    webhooks.enqueue(
+        db,
+        current_user.id,
+        "habit.created",
+        {
+            "habit_id": habit.id,
+            "tracker_id": habit.tracker_id,
+            "kind": habit.kind,
+            "name": str(spec.get("name") or ""),
+            "stage": spec.get("stage"),
+        },
+    )
     db.commit()
     return analysis
 
@@ -1081,6 +1094,16 @@ def _analyse_or_rollback(db: Session, user: models.User, habit: models.Cultivate
         ) from None
 
 
+def _announce_habit(db: Session, user: models.User, habit: models.CultivatedHabit, change: str, **details: Any) -> None:
+    """Queue ``habit.updated``: ``change`` says what moved (passport, pause or mode)."""
+    webhooks.enqueue(
+        db,
+        user.id,
+        "habit.updated",
+        {"habit_id": habit.id, "tracker_id": habit.tracker_id, "change": change, **details},
+    )
+
+
 def _add_version(
     db: Session,
     habit: models.CultivatedHabit,
@@ -1137,6 +1160,16 @@ def _add_version(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Критерії одразу переводять звичку на етап «{cv.STAGE_LABELS.get(held, held)}». {why}".strip(),
             )
+    _announce_habit(
+        db,
+        user,
+        habit,
+        "passport",
+        stage=spec.get("stage"),
+        paused=bool(spec.get(cv.PAUSED)),
+        effective_from=effective.isoformat(),
+        author=author,
+    )
     db.commit()
     return analysis
 
@@ -1231,6 +1264,7 @@ def sync_habit_pause(db: Session, habit: models.CultivatedHabit, paused: bool, a
         )
     )
     db.flush()
+    _announce_habit(db, user, habit, "pause", paused=paused, author=author)
     return True
 
 
@@ -1353,6 +1387,14 @@ def mark_day(
     habit_id: int,
     payload: DayMarkCreate,
     request: Request,
+    response: Response,
+    idempotency_key: str | None = Header(
+        None,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=128,
+        description="A retry of the same key returns the mark it created (200) instead of adding another.",
+    ),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1363,6 +1405,11 @@ def mark_day(
     author = _require_write(request)
     habit = _writable_habit(db, current_user, habit_id)
     today = _today(current_user)
+    if idempotency_key is not None:
+        replay = _mark_by_ref(db, habit, idempotency_key)
+        if replay is not None:
+            response.status_code = status.HTTP_200_OK
+            return _mark_result(db, current_user, habit, today, replay)
     planned = payload.date > today
     if planned and payload.status not in ("exception", "clear"):
         raise HTTPException(
@@ -1372,31 +1419,71 @@ def mark_day(
     _check_day("date", payload.date, today + timedelta(days=PLANNED_MARK_DAYS) if planned else today)
     if payload.status != "clear" and not payload.reason.strip():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Вкажіть причину позначки")
-    db.add(
-        models.CultivationDayMark(
-            habit_id=habit.id,
-            date=payload.date.isoformat(),
-            status=payload.status,
-            reason=payload.reason.strip(),
-            author=author,
-        )
+    mark = models.CultivationDayMark(
+        habit_id=habit.id,
+        date=payload.date.isoformat(),
+        status=payload.status,
+        reason=payload.reason.strip(),
+        author=author,
+        client_ref=idempotency_key,
     )
-    db.commit()
-    if planned:
-        state = "no_data" if payload.status == "clear" else payload.status
-        versions = _versions(db, habit)
-        off = cv.off_schedule(cv.spec_for(versions, payload.date), payload.date)
+    db.add(mark)
+    db.flush()
+    webhooks.enqueue(
+        db,
+        current_user.id,
+        "day.marked",
+        {
+            "habit_id": habit.id,
+            "tracker_id": habit.tracker_id,
+            "date": payload.date.isoformat(),
+            "status": payload.status,
+            "reason": mark.reason,
+            "author": author,
+            "mark_id": mark.id,
+        },
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        # A parallel request with the same key won the race: this one is its replay.
+        db.rollback()
+        replay = _mark_by_ref(db, habit, idempotency_key) if idempotency_key else None
+        if replay is None:
+            raise
+        response.status_code = status.HTTP_200_OK
+        return _mark_result(db, current_user, habit, today, replay)
+    return _mark_result(db, current_user, habit, today, mark)
+
+
+def _mark_by_ref(db: Session, habit: models.CultivatedHabit, client_ref: str) -> models.CultivationDayMark | None:
+    return (
+        db.query(models.CultivationDayMark)
+        .filter(models.CultivationDayMark.habit_id == habit.id, models.CultivationDayMark.client_ref == client_ref)
+        .first()
+    )
+
+
+def _mark_result(
+    db: Session, user: models.User, habit: models.CultivatedHabit, today: date, mark: models.CultivationDayMark
+) -> dict:
+    """The day as the caller sees it after a mark: the evaluated day, or the plan for a day ahead."""
+    day = date.fromisoformat(mark.date)
+    reason = mark.reason
+    if day > today:
+        state = "no_data" if mark.status == "clear" else mark.status
+        off = cv.off_schedule(cv.spec_for(_versions(db, habit), day), day)
         day_status = cv.OFF_SCHEDULE if off else state
         return {
-            "date": payload.date.isoformat(),
+            "date": day.isoformat(),
             "status": day_status,
             "status_label": cv.DAY_STATUS_LABELS[day_status],
-            "reason": payload.reason.strip(),
+            "reason": reason,
             "marked": state != "no_data",
             "planned": True,
         }
-    days = habit_days(habit_id, payload.date, payload.date, current_user, db)
-    return days[0] if days else {"date": payload.date.isoformat(), "status": "no_data"}
+    days = habit_days(habit.id, day, day, user, db)
+    return days[0] if days else {"date": day.isoformat(), "status": "no_data"}
 
 
 @router.post("/habits/{habit_id}/modes/start", status_code=status.HTTP_201_CREATED)
@@ -1425,6 +1512,7 @@ def start_mode(
             author=author,
         )
     )
+    _announce_habit(db, current_user, habit, "mode", minimum_mode=True, start_date=start.isoformat(), author=author)
     db.commit()
     return _analyse(db, current_user, habit, history_days=14)
 
@@ -1455,6 +1543,7 @@ def end_mode(
     row.end_date = end.isoformat()
     row.end_reason = payload.reason.strip()
     row.ended_at = utcnow()
+    _announce_habit(db, current_user, habit, "mode", minimum_mode=False, end_date=end.isoformat())
     db.commit()
     return _analyse(db, current_user, habit, history_days=14)
 
@@ -1502,6 +1591,8 @@ def log_sleep(
         current_user=current_user,
         context=context,
         db=db,
+        response=Response(),
+        idempotency_key=None,
     )
     wake_day = wake.astimezone(tz).date()
     # Before the day start the night's morning is still ahead of the user's day: it is judged all the same.
@@ -1521,7 +1612,12 @@ def archive_habit(
     habit = _get_habit(db, current_user, habit_id, lock=True)
     if habit.archived_at is None:
         _stop_timer(db, current_user, habit)
+    already = habit.archived_at is not None
     habit.archived_at = habit.archived_at or utcnow()
+    if not already:
+        webhooks.enqueue(
+            db, current_user.id, "habit.archived", {"habit_id": habit.id, "tracker_id": habit.tracker_id}
+        )
     db.commit()
     return {"id": habit.id, "archived": True}
 
@@ -1535,10 +1631,15 @@ def unarchive_habit(
 ):
     _require_write(request)
     habit = _get_habit(db, current_user, habit_id)
+    was_archived = habit.archived_at is not None
     habit.archived_at = None
     tracker = db.get(models.Tracker, habit.tracker_id) if habit.tracker_id else None
     if tracker is not None:
         sync_habit_pause(db, habit, not tracker.is_active, _author(request))
+    if was_archived:
+        webhooks.enqueue(
+            db, current_user.id, "habit.unarchived", {"habit_id": habit.id, "tracker_id": habit.tracker_id}
+        )
     db.commit()
     return {"id": habit.id, "archived": False}
 

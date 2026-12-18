@@ -96,7 +96,11 @@ class JournalEntry(Base):
 
 class HabitLog(Base):
     __tablename__ = "habit_logs"
-    __table_args__ = (Index("ix_habit_logs_tracker_user", "tracker_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_habit_logs_tracker_user", "tracker_id", "user_id"),
+        # A client's retry key: NULLs never collide, so only keyed writes are de-duplicated.
+        Index("uq_habit_logs_tracker_client_ref", "tracker_id", "client_ref", unique=True),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     tracker_id = Column(Integer, ForeignKey("trackers.id", ondelete="CASCADE"))
@@ -104,6 +108,8 @@ class HabitLog(Base):
     timestamp = Column(DateTime(timezone=True), default=utcnow)
     amount = Column(Float, default=1.0)
     note = Column(Text, default="")
+    # The ``Idempotency-Key`` the write came with, so a retried request finds this row again.
+    client_ref = Column(String(128), nullable=True)
 
 
 class UserDashboardState(Base):
@@ -168,6 +174,33 @@ class Webhook(Base):
     failure_count = Column(Integer, default=0)
 
 
+class WebhookDelivery(Base):
+    """One event queued for one webhook: the outbox the delivery worker drains.
+
+    The row is written in the same transaction as the change that caused it, so
+    an event is never lost to a crash and a rolled-back change never announces
+    itself.  ``body`` is the exact text that is signed and sent, so every retry
+    carries the same ``event_id`` for the receiver to de-duplicate on.
+    """
+
+    __tablename__ = "webhook_deliveries"
+    __table_args__ = (Index("ix_webhook_deliveries_due", "delivered_at", "failed_at", "next_attempt_at"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    webhook_id = Column(Integer, ForeignKey("webhooks.id", ondelete="CASCADE"), nullable=False, index=True)
+    event = Column(String, nullable=False)
+    event_id = Column(String(36), nullable=False, unique=True)
+    body = Column(Text, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    next_attempt_at = Column(DateTime(timezone=True), default=utcnow)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+    # Set when the delivery was given up on (attempts used up, or the hook was switched off).
+    failed_at = Column(DateTime(timezone=True), nullable=True)
+    last_status = Column(Integer, nullable=True)
+    last_error = Column(Text, default="")
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class SchemaMigration(Base):
     """Ledger of applied migrations.
 
@@ -222,7 +255,10 @@ class CultivationDayMark(Base):
     """A manual verdict for one day; the latest mark per date wins, ``clear`` removes it."""
 
     __tablename__ = "cultivation_day_marks"
-    __table_args__ = (Index("ix_cultivation_marks_habit", "habit_id", "date"),)
+    __table_args__ = (
+        Index("ix_cultivation_marks_habit", "habit_id", "date"),
+        Index("uq_cultivation_marks_habit_client_ref", "habit_id", "client_ref", unique=True),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     habit_id = Column(Integer, ForeignKey("cultivated_habits.id", ondelete="CASCADE"), nullable=False)
@@ -231,6 +267,7 @@ class CultivationDayMark(Base):
     reason = Column(Text, default="")
     author = Column(String, default="user")
     created_at = Column(DateTime(timezone=True), default=utcnow)
+    client_ref = Column(String(128), nullable=True)
 
 
 class CultivationMode(Base):

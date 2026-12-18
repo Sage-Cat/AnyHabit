@@ -214,6 +214,7 @@ def test_webhook(
         current_user.id,
         "webhook.test",
         {"message": "Тестове надсилання з AnyHabit", "webhook_id": webhook.id, "user": current_user.username},
+        only_webhook_id=webhook.id,
     )
     return webhook
 

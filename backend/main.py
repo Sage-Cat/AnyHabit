@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -11,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import schemas
+from . import schemas, webhooks
 from .migrations import prepare_database
 from .routers import (
     activity_router,
@@ -47,7 +48,18 @@ if is_using_default_secret():
         "Set it in your .env before exposing AnyHabit beyond your own machine."
     )
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Picks up deliveries still queued from before a restart.
+    webhooks.start_worker()
+    try:
+        yield
+    finally:
+        webhooks.stop_worker()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title=f"{APP_NAME} API",
     version=APP_VERSION,
     description=(
