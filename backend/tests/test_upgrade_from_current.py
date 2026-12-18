@@ -305,6 +305,20 @@ def main() -> int:
     check("habit_logs gained note", "note" in log_columns)
     check("no user left without a timezone", null_timezones == 0, f"{null_timezones} rows")
 
+    with sqlite3.connect(str(data_dir / "anyhabit.db")) as connection:
+        mark_columns = {row[1] for row in connection.execute("PRAGMA table_info(cultivation_day_marks)")}
+        outbox_tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        indexes = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        client_refs = connection.execute("SELECT COUNT(*) FROM habit_logs WHERE client_ref IS NOT NULL").fetchone()[0]
+    check("habit_logs gained client_ref", "client_ref" in log_columns)
+    check("day marks gained client_ref", "client_ref" in mark_columns)
+    check("the webhook outbox table exists", "webhook_deliveries" in outbox_tables)
+    check(
+        "idempotency keys are unique per tracker and per habit",
+        {"uq_habit_logs_tracker_client_ref", "uq_cultivation_marks_habit_client_ref"} <= indexes,
+    )
+    check("old logs have no key", client_refs == 0, f"{client_refs} rows")
+
     print("\n[7] A pre-migration backup was written")
     backups = list((data_dir / "backups").glob("*.db"))
     check("backup exists", len(backups) == 1, f"found {len(backups)}")
