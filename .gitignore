@@ -28,3 +28,6 @@ build/
 tests/.downloads/
 tests/*.png
 tests/node_modules
+
+# Local worktrees for parallel work
+.worktrees/
