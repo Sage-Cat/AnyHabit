@@ -20,10 +20,15 @@ Each writes to a temporary directory and cleans up after itself.
 ```bash
 python -m backend.tests.test_developer_api      # tokens, webhooks, metrics, activity
 python -m backend.tests.test_proxy_coverage     # every router is reachable through nginx
+python -m backend.tests.test_sync_support       # idempotent writes, webhook outbox and events, read-only tokens
 ```
 
 `test_developer_api` starts a throwaway HTTP server to receive real webhook
 deliveries and verifies their HMAC signatures.
+
+`test_sync_support` drives the webhook outbox by hand (the background worker is
+switched off with `ANYHABIT_WEBHOOK_WORKER=false`) against a receiver that fails
+on demand, and starts a fresh worker once to prove queued deliveries resume.
 
 `test_proxy_coverage` derives the required prefixes from the app's own routes
 and checks them against `nginx.conf` and `vite.config.js` — a new router that

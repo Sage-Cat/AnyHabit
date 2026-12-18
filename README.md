@@ -182,6 +182,7 @@ docker compose up -d --build
 | `ANYHABIT_BOOTSTRAP_PASSWORD` | First-run account password | `anyhabit` |
 | `ANYHABIT_AUTO_BACKUP` | Snapshot the database before applying migrations | `true` |
 | `ANYHABIT_BACKUP_RETENTION` | How many snapshots to keep | `10` |
+| `ANYHABIT_WEBHOOK_WORKER` | Set to `false` to stop the background worker that sends queued webhooks | `true` |
 | `ANYHABIT_CORS_ORIGINS` | Extra browser origins allowed to call the API | dev server ports |
 | `ANYHABIT_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 | `VITE_API_URL` | Backend URL when running the frontend separately | unset |
@@ -244,8 +245,14 @@ AnyHabit is built to plug into the rest of your setup:
 * **API tokens** — create one under Settings → Developer, then
   `Authorization: Bearer ahb_…` on any request. Revocable, optionally expiring.
 * **MCP / AI assistants** — the [`mcp/`](mcp/README.md) server exposes safe, structured tools for trackers, logs, journals, analytics, dashboards and groups over `stdio` or Streamable HTTP.
-* **Webhooks** — signed with HMAC-SHA256, fired on logs, journals, relapses and
-  streak milestones. Point them at Home Assistant, Discord, n8n or a shell script.
+* **Webhooks** — signed with HMAC-SHA256, fired on logs, journals, trackers,
+  habits, day marks and streak milestones. Deliveries are queued in the database
+  and retried with a growing pause, so a receiver that is briefly down misses
+  nothing. Point them at Home Assistant, Discord, n8n, a shell script or another
+  app that mirrors your habits.
+* **Safe retries** — send an `Idempotency-Key` header when logging or marking a
+  day, and a repeated request returns the first record instead of a duplicate.
+  A `read` token is refused on every route that changes data.
 * **Prometheus** — scrape `/developer/metrics` for streaks, progress and impact,
   scoped to the token's owner.
 

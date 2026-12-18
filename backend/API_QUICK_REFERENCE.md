@@ -27,6 +27,12 @@ export ANYHABIT_TOKEN=ahb_your_token_here
 curl -H "Authorization: Bearer $ANYHABIT_TOKEN" http://localhost:8000/trackers/
 ```
 
+A token has a scope. `read_write` (the default) may do anything its owner can;
+`read` may only send `GET`, `HEAD` and `OPTIONS` requests and gets
+`403 Forbidden` on every route that changes something — trackers, logs,
+journals, cultivation, timers, groups, the dashboard and the developer
+endpoints alike.
+
 **Session cookie — what the web UI uses.** Sign in and reuse the `HttpOnly`
 cookie, or send the `access_token` from the login response as a bearer token.
 
@@ -125,6 +131,16 @@ curl -b cookies.txt -X POST http://localhost:8000/trackers/1/logs/ \
   -d '{"amount": 30, "note": "morning run", "timestamp": "2026-08-21T07:30:00Z"}'
 ```
 
+#### Safe retries with `Idempotency-Key`
+
+`POST /trackers/{id}/logs/` and `POST /cultivation/habits/{id}/marks` accept an
+optional `Idempotency-Key` header (1–128 characters). The first request with a
+key creates the record (`201`); a repeat with the same key on the same tracker
+(logs) or habit (marks) returns that record again with `200` and the same body —
+no second record and no second webhook. Use a fresh key per intended write and
+reuse it when a request times out. Without the header nothing changes. A key
+that another user already used on a shared tracker is refused with `409`.
+
 ## Journals
 
 | Method | Path | Purpose |
@@ -185,36 +201,77 @@ curl -b cookies.txt -X POST http://localhost:8000/developer/tokens \
 
 ### Webhooks
 
-AnyHabit POSTs JSON to your URL when something happens. Delivery is
-best-effort on a background thread with a 5 second timeout — a webhook can
-never slow down or fail the action that triggered it. Outcomes are recorded on
-the webhook so a broken endpoint is visible in the UI.
+AnyHabit POSTs JSON to your URL when something happens. A webhook can never
+slow down or fail the action that triggered it, and an announced event is not
+lost: it is written to a delivery queue in the database together with the change
+itself, and a background worker sends it with a 5 second timeout. A failed
+delivery (network error or a non-2xx answer) is retried after about 10 seconds,
+1 minute, 5 minutes, 30 minutes and then every 2 hours, up to 8 attempts, and
+queued deliveries survive a restart. Every attempt is recorded on the webhook
+(`last_status`, `last_error`, `delivery_count`, `failure_count`) so a broken
+endpoint is visible in the UI.
 
-| Event | Fires when |
-| :--- | :--- |
-| `log.created` | An activity is logged |
-| `log.deleted` | A log entry is removed |
-| `journal.created` | A journal entry is written |
-| `tracker.created` | A tracker is created |
-| `tracker.relapse` | A relapse is recorded |
-| `tracker.archived` | A tracker is archived |
-| `streak.milestone` | A streak reaches 3, 7, 14, 21, 30, 50, 100, 365 … |
+Delivery is *at least once*: all attempts of one event carry the same
+`event_id`, so a receiver should ignore an `event_id` it has already handled.
+Events are not guaranteed to arrive in the order they happened.
+
+| Event | Fires when | `data` always has |
+| :--- | :--- | :--- |
+| `log.created` | An activity is logged | `tracker_id`, `log_id`, `log`, `tracker` |
+| `log.updated` | A log entry is corrected | `tracker_id`, `log_id`, `log`, `tracker` |
+| `log.deleted` | A log entry is removed | `tracker_id`, `log_id`, `log`, `tracker` |
+| `journal.created` | A journal entry is written | `tracker_id` |
+| `tracker.created` | A tracker is created | `tracker_id`, `tracker` |
+| `tracker.updated` | A tracker is edited, stopped or started | `tracker_id`, `tracker` (with `is_active`, `archived`) |
+| `tracker.relapse` | A relapse is recorded | `tracker_id`, `note`, `at` |
+| `tracker.archived` | A tracker is archived | `tracker_id`, `tracker` |
+| `tracker.unarchived` | A tracker is brought back | `tracker_id`, `tracker` |
+| `tracker.deleted` | A tracker is deleted for good | `tracker_id`, `tracker`, `habit_ids` (habits that were fed by it) |
+| `day.marked` | A habit's day is marked by hand | `habit_id`, `tracker_id`, `date`, `status`, `reason`, `author`, `mark_id` |
+| `habit.created` | A cultivated habit is created | `habit_id`, `tracker_id`, `kind`, `name`, `stage` |
+| `habit.updated` | A passport, stage, level, attempt, pause or minimum mode changes | `habit_id`, `tracker_id`, `change` (`passport`, `pause` or `mode`) and details |
+| `habit.archived` | A habit is archived | `habit_id`, `tracker_id` |
+| `habit.unarchived` | A habit is brought back | `habit_id`, `tracker_id` |
+| `streak.milestone` | A streak reaches 3, 7, 14, 21, 30, 50, 100, 365 … | `tracker_id`, `tracker`, `streak` |
+
+A habit cannot be deleted (only archived), so there is no `habit.deleted`;
+deleting its tracker leaves the habit in place without a tracker. Pausing a
+habit by stopping or archiving its tracker sends `habit.updated` with
+`change: "pause"`. The `data` of every event is the same whichever endpoint
+caused it, including changes made by timers.
 
 Payload shape:
 
 ```json
 {
   "event": "log.created",
+  "event_id": "5d0f2a54-6d57-4f0e-9b6f-3c1c2a7f8e10",
   "sent_at": "2026-08-21T09:15:00+00:00",
   "version": "1.4.0",
   "data": {
+    "tracker_id": 7,
+    "log_id": 42,
     "log": { "id": 42, "amount": 30.0, "note": "morning run", "timestamp": "..." },
     "tracker": { "id": 7, "name": "Running", "unit": "Minutes", "type": "build" }
   }
 }
 ```
 
-Every request carries `X-AnyHabit-Event` and, when the webhook has a secret,
+```json
+{
+  "event": "day.marked",
+  "event_id": "0b6f6a51-2d0c-4c0a-8d55-7e5f5c4b2a99",
+  "sent_at": "2026-08-21T09:20:00+00:00",
+  "version": "1.4.0",
+  "data": {
+    "habit_id": 3, "tracker_id": 12, "date": "2026-08-20",
+    "status": "success", "reason": "did it", "author": "api", "mark_id": 88
+  }
+}
+```
+
+Every request carries `X-AnyHabit-Event`, `X-AnyHabit-Event-Id` (the same as
+`event_id` in the body) and, when the webhook has a secret,
 `X-AnyHabit-Signature: sha256=<hmac>` over the raw body. Verify it:
 
 ```python
