@@ -51,7 +51,7 @@ function RankCard({ rank }) {
                           </span>
                         )}
                         {item.fraction != null && !item.done && (
-                          <span className="ml-1 text-gray-400">· {Math.floor(item.fraction * 100)}%</span>
+                          <span className="ml-1 text-gray-400">· готовність {Math.floor(item.fraction * 100)}%</span>
                         )}
                       </span>
                     </li>

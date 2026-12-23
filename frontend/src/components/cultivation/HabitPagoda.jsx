@@ -13,12 +13,12 @@ const storeyWidth = (floor) => BASE_WIDTH - (floor - 1) * TAPER;
 // Levels above the fifth share a tier over the fifth storey's integration, so moving on never leads down.
 const BEYOND = { stage: 'beyond', label: `Вище ${PAGODA_FLOORS}-го рівня` };
 const CHAMBERS = [
-  { stage: 'integrated', label: 'Інтеграція' },
+  { stage: 'integrated', label: 'Інтегрована' },
   { stage: 'stabilization', label: 'Стабілізація' },
   { stage: 'formation', label: 'Формування' }
 ];
 const STAGES = CHAMBERS.map((chamber) => chamber.stage);
-const NEXT_STAGE = { formation: 'Стабілізація', stabilization: 'Інтеграція' };
+const NEXT_STAGE = { formation: 'Стабілізація', stabilization: 'Інтегрована' };
 
 const levelOf = (habit) => Math.max(1, Math.floor(Number(habit.ladder?.current)) || 1);
 const floorOf = (habit) => Math.min(levelOf(habit), PAGODA_FLOORS);

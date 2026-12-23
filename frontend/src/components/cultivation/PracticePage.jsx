@@ -61,7 +61,7 @@ function PracticePage() {
             </button>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-stone-900 md:text-3xl">Культивація</h1>
-              <p className="mt-1 text-sm text-gray-500">Вирощування звичок за етапами: від формування до інтеграції.</p>
+              <p className="mt-1 text-sm text-gray-500">Формування → Стабілізація → Інтегрована</p>
             </div>
           </div>
           <button

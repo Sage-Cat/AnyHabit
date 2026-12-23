@@ -11,7 +11,7 @@ export function Breakthrough({ next }) {
     <div data-testid="breakthrough">
       <div className="flex items-baseline justify-between gap-3">
         <p className="min-w-0 text-sm text-gray-600">
-          <span className="font-semibold text-stone-800">Прорив</span> до «{next.name}»
+          <span className="font-semibold text-stone-800">Готовність до прориву</span> в ранг «{next.name}»
         </p>
         <p className="text-xl font-bold text-stone-900" data-testid="breakthrough-percent">
           {percent}%
@@ -20,7 +20,7 @@ export function Breakthrough({ next }) {
       <div
         className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-stone-100"
         role="progressbar"
-        aria-label={`Прорив до рангу «${next.name}»`}
+        aria-label={`Готовність до прориву в ранг «${next.name}»`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}

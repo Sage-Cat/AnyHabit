@@ -322,7 +322,16 @@ function noteOf(state, step, reached, percent, peak) {
   if (state === 'passed') return reached ? `досягнуто ${shortDay(reached)}` : 'пройдено';
   if (state === 'next') {
     const again = step.index <= peak ? ' · уже досягали' : '';
-    return `${percent != null ? `прорив ${percent}% · ` : ''}${step.requirement}${proposal}${again}`;
+    const conditions = step.progress?.length
+      ? step.progress
+          .map((item) =>
+            item.have != null && item.need != null
+              ? `${item.label.toLowerCase()} ${item.have}/${item.need}`
+              : item.label.toLowerCase()
+          )
+          .join(' · ')
+      : step.requirement;
+    return `${percent != null ? `готовність ${percent}% · ` : ''}${conditions}${proposal}${again}`;
   }
   if (state === 'lost') return `досягали${reached ? ` ${shortDay(reached)}` : ''} · ${step.requirement}${proposal}`;
   return `${step.requirement}${proposal}`;
@@ -395,7 +404,7 @@ function CultivationScheme({ rank }) {
                 {percent}%
               </p>
             )}
-            <p className="cs-break-label">прорив до «{next.name}»</p>
+            <p className="cs-break-label">готовність до прориву в ранг «{next.name}»</p>
           </div>
         ) : (
           <p className="cs-break-label">Найвищий ранг драбини</p>
@@ -411,7 +420,13 @@ function CultivationScheme({ rank }) {
           const tone = TONES[realm.tone];
           const realmTop = index === realm.to;
           const realmBottom = index === realm.from;
-          const note = noteOf(state, step, state === 'current' ? since : reached[index], percent, peak);
+          const note = noteOf(
+            state,
+            state === 'next' ? next : step,
+            state === 'current' ? since : reached[index],
+            percent,
+            peak
+          );
           return (
             <li
               key={index}

@@ -495,7 +495,7 @@ export default function HabitStateMaps({ habit }) {
             graph={machine.stages}
             layout={STAGE_LAYOUT}
             testId="state-map-stages"
-            title="Інтеграція"
+            title="Етапи звички"
             nodeClass={(state, isCurrent) =>
               [
                 isCurrent && state.id === 'failed' ? 'is-failed' : '',
