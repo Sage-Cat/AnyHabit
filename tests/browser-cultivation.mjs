@@ -925,7 +925,8 @@ try {
     reason: 'Перевірка таймера у вихідний'
   });
   await postScheduleFixture(`/trackers/${weekdayHabit.tracker.id}/logs/`, {
-    timestamp: `${browserToday}T08:00:00Z`, amount: 90
+    timestamp: `${browserToday}T08:00:00Z`,
+    amount: 90
   });
   await page.goto(`${BASE}/tracker/${weekdayHabit.tracker.id}`, { waitUntil: 'networkidle' });
   await page.getByTestId('timer-status').waitFor();
@@ -1748,6 +1749,42 @@ try {
   check('the next rank, reached before, says so', (await tierText(3)).includes('уже досягали'), await tierText(3));
   await page.unroute('**/cultivation/overview');
 
+  // The first integrated habit is still missing, even if its readiness is 99%.
+  await page.route('**/cultivation/overview', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const { ladder } = body.rank;
+    body.rank = {
+      ...body.rank,
+      index: 3,
+      name: ladder[3].name,
+      peak_index: 3,
+      peak_name: ladder[3].name,
+      next: {
+        ...ladder[4],
+        progress: [{ label: 'Інтегровані звички', have: 0, need: 1, fraction: 0.99, done: false }],
+        breakthrough: 99
+      }
+    };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`${BASE}/practice`, { waitUntil: 'networkidle' });
+  await scheme.waitFor({ timeout: 10000 });
+  check(
+    'the next tier shows readiness and the actual count of integrated habits',
+    (await tierText(4)).includes('готовність 99% · інтегровані звички 0/1') &&
+      (await hereTier.getAttribute('data-index')) === '3',
+    await tierText(4)
+  );
+  const rankCardText = await practiceRank.innerText();
+  check(
+    'the rank card calls 99% readiness and shows zero integrated habits',
+    rankCardText.includes('Готовність до прориву') &&
+      /Інтегровані звички\s*\(0 з 1\)\s*· готовність 99%/.test(rankCardText),
+    rankCardText
+  );
+  await page.unroute('**/cultivation/overview');
+
   console.log('\n[17] Habit pagoda');
   // A stubbed spread: the floor follows the level (above the fifth stays on the fifth), the tier the stage.
   const stubHabit = (id, name, stage, level, extra = {}) => ({
@@ -1772,7 +1809,8 @@ try {
       readiness: 0.5,
       paused: true,
       attempt: { failed_on: '2026-01-20' }
-    })
+    }),
+    stubHabit(9007, 'Тест: інтегрована 1', 'integrated', 1, { stage_label: 'Інтегрована' })
   ];
   await page.route('**/cultivation/overview', async (route) => {
     const response = await route.fetch();
@@ -1804,6 +1842,7 @@ try {
       places['9002'] === '3/stabilization' &&
       places['9003'] === '5/beyond' &&
       places['9006'] === '5/beyond' &&
+      places['9007'] === '1/integrated' &&
       places['9004'] === '2/formation' &&
       places['9005'] === 'ground/-',
     JSON.stringify(places)
@@ -1828,9 +1867,18 @@ try {
         .evaluateAll((items) => items.map((item) => item.dataset.stage))
     ).join(',');
   check(
-    'tiers run from formation at the bottom up to integration',
+    'tiers run from formation at the bottom up to integrated',
     (await tierOrder(1)) === 'integrated,stabilization,formation',
     await tierOrder(1)
+  );
+  check(
+    'the final tier is labeled Інтегрована and an integrated habit has no readiness percent',
+    (await pagoda.locator('[data-floor="1"] [data-stage="integrated"] .pg-chamber-label').innerText()) ===
+      'Інтегрована' && (await pagoda.locator('[data-habit-id="9007"] [data-testid="pagoda-percent"]').count()) === 0
+  );
+  check(
+    'the stabilization token names Інтегрована as its next stage',
+    (await pagoda.locator('[data-habit-id="9002"] a').getAttribute('title')).includes('готовність до «Інтегрована» 50%')
   );
   check(
     'levels above the fifth get a tier over the fifth storey, so a level-up never leads down',

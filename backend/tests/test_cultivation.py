@@ -444,6 +444,16 @@ def main() -> int:
     check("two habits in stabilization: still adept 2", rank_name(two_stab, 0) == "Адепт другого рівня")
     three_stab = {**two_stab, 3: stage_versions(("stabilization", 0))}
     check("three habits in stabilization: adept 3", rank_name(three_stab, 0) == "Адепт третього рівня")
+    almost_integrated = cv.compute_rank(three_stab, D0, readiness={1: 0.99, 2: 0.8, 3: 0.6})
+    check(
+        "99% readiness does not earn Magus rank 1 before integration",
+        almost_integrated["name"] == "Адепт третього рівня"
+        and almost_integrated["next"]["name"] == "Маг першого рангу"
+        and almost_integrated["next"]["breakthrough"] == 99
+        and almost_integrated["next"]["progress"][0]["have"] == 0
+        and not almost_integrated["next"]["progress"][0]["done"],
+        str(almost_integrated["next"]),
+    )
     one_each = {1: stage_versions(("integrated", 0)), 2: stage_versions(("stabilization", 0))}
     check("one integrated and one stabilizing: adept 2", rank_name(one_each, 0) == "Адепт другого рівня")
     one_of_three = {**one_each, 3: stage_versions(("stabilization", 0))}
