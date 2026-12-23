@@ -1872,9 +1872,9 @@ try {
     await tierOrder(1)
   );
   check(
-    'the final tier is labeled Інтегрована and an integrated habit has no readiness percent',
+    'the final tier is labeled Інтегровані and an integrated habit has no readiness percent',
     (await pagoda.locator('[data-floor="1"] [data-stage="integrated"] .pg-chamber-label').innerText()) ===
-      'Інтегрована' && (await pagoda.locator('[data-habit-id="9007"] [data-testid="pagoda-percent"]').count()) === 0
+      'Інтегровані' && (await pagoda.locator('[data-habit-id="9007"] [data-testid="pagoda-percent"]').count()) === 0
   );
   check(
     'the stabilization token names Інтегрована as its next stage',
